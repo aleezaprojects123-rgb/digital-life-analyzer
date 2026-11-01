@@ -35,10 +35,12 @@ internal static class Program
 
         // "Open dashboard" in the tray. The tray is created before the link, so the dashboard asks the host's link each time (hostForDashboard is
         // set right after the host exists). It opens the default browser only when the user clicks the item, never by itself, and tests never use the real launcher.
+        // The "ui" folder next to the program is worked out ONCE here: the tray item checks it and the link serves from it.
+        var uiFolder = LocalDashboard.DefaultUiFolder();
         AgentHost? hostForDashboard = null;
         var dashboard = new LocalDashboard(
             linkListening: () => hostForDashboard?.Link?.IsListening == true,
-            uiFolder: LocalDashboard.DefaultUiFolder(),
+            uiFolder: uiFolder,
             port: AgentLinkConfig.DefaultPort,
             launcher: new BrowserLauncher(),
             log: log);
@@ -60,7 +62,9 @@ internal static class Program
                     ? new Dla.Agent.Reports.ReportService(new Dla.Agent.Reports.ReportGenerator(db.Store))
                     : null;
                 var ui = Dla.Agent.Link.UiAccess.Create(store.DataDir, log);     // the secret the separate window reads to ask for reports
-                return new LocalStatusLink(AgentLinkConfig.Load(store.DataDir), status, log, sink: sink, media: media, owned: upkeep, reports: reports, ui: ui);
+                // The dashboard files are served with the CURRENT secret in the page (asked for on every request), so the page can ask for reports.
+                var files = new Dla.Agent.Dashboard.StaticFiles(uiFolder, () => ui?.Token, log);
+                return new LocalStatusLink(AgentLinkConfig.Load(store.DataDir), status, log, sink: sink, media: media, owned: upkeep, reports: reports, ui: ui, files: files);
             },
             log: log,
             startup: new StartupRegistration(new RunKeyEntry(), log: log));     // the ONE start-with-Windows entry, set up only after consent

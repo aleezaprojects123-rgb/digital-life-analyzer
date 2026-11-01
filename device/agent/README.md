@@ -22,9 +22,9 @@ The tray icon is created **only by `AgentHost`, and only after the consent gate 
 
 The pause state lives in memory only, so it is ON again after a restart. Pausing never changes consent.
 
-**The dashboard item is only the first step.** The tray item and the check for the `ui` folder exist, but **the agent does not serve the dashboard files yet** (the next steps add that on the local link). Until then, if you copy a built dashboard into `ui\`, the item turns on and opens a page that the agent still refuses (403). The `ui` folder is not part of the repository and is not built by `dotnet build`.
+**The dashboard files.** The agent serves the built dashboard from the `ui` folder next to `Dla.Agent.exe` on its own local link (see "The dashboard files on the local link" below). The `ui` folder is not part of the repository and is not built by `dotnet build`: the dashboard is built in `cloud/frontend` and its `dist` folder is copied there (the publish script comes in a later step, and the dashboard's own change to read the token from the page is also a later step, so today the served page is only as good as the build you copy in).
 
-**Not done yet** (do not assume any of these work): serving the dashboard files, tracking of any kind, any transfer of events from the extension, watching for consent being withdrawn while the agent runs (a deleted consent file takes effect at the next start), an `.exe` package or installer (start-with-Windows is wired, see "Starting automatically", but only for a program file named `Dla.Agent.exe`).
+**Not done yet** (do not assume any of these work): the publish script and the dashboard's use of the token meta tag, tracking of any kind, any transfer of events from the extension, watching for consent being withdrawn while the agent runs (a deleted consent file takes effect at the next start), an `.exe` package or installer (start-with-Windows is wired, see "Starting automatically", but only for a program file named `Dla.Agent.exe`).
 
 ## Starting automatically
 
@@ -84,6 +84,24 @@ GET http://127.0.0.1:49721/status
 
 **Developer only: find your unpacked extension's ID** at `chrome://extensions` or `edge://extensions` (turn on Developer mode; the ID is under the extension name). An unpacked extension's ID depends on its folder path on that PC, so each developer adds their own. Production builds ship with an empty list; real store IDs are added later, once they exist. Do not commit real IDs or your `agent-link.json`.
 
+### The dashboard files on the local link
+
+The same link also gives out the dashboard's own files, and only these requests (`Dashboard/StaticFiles.cs`, called from `Link/LocalStatusLink.cs`):
+
+- `GET /` and `GET /index.html` (both are `ui\index.html`) and `GET /assets/<name>` for files directly inside `ui\assets\`. Nothing else: no directory listing, no other folder, no fallback page. A file that is missing, too big (5 MB, or 256 KB for the page), locked or not allowed gets the usual `403`, never `404`, and never a crash.
+- **Names:** 4 to 100 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit, no `..`, no Windows device name (`CON`, `NUL`, `COM1`...), and one of these lower-case extensions: `js css png svg ico webp woff2`. The request text is never decoded (so `%2e%2e`, `%5c`, a backslash, a colon, a query, upper case and non-ASCII all simply do not match) and is never used to build a path: it is only a key into a fresh listing of `ui\` and `ui\assets\`. Symbolic links and junctions, hidden and system files are left out of that listing, and the found file's full path must still lie inside `ui\`.
+- **Same checks as everything else, in this order:** the exact `Host` header (`127.0.0.1:<port>`), then the UI-token branch exactly as before (a request that carries `X-DLA-UI-Token` is decided there alone, so `GET /` with the token is still `403`), then the dashboard files, then the extension checks exactly as before. Only `GET`. A request with an `Origin` other than the agent's own (`http://127.0.0.1:<port>`) gets `403`; no `Origin` (what a browser sends for a same-origin `GET`) or the agent's own is accepted.
+- **No CORS header is ever sent** with a dashboard file, and every file carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin` and `Referrer-Policy: no-referrer`. The page also carries a content security policy that allows scripts, styles and images from the page's own address only (no inline script, no `data:`), `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+- **The token in the page.** When it serves `index.html`, the agent puts `<meta name="dla-ui-token" content="TOKEN">` right after the opening `<head>` tag, with the CURRENT token (it changes at every agent start), so the page can send `X-DLA-UI-Token` on its own requests. The page is read again on every request, the token is never cached, logged or put in any other file. A page with no `<head>` is not served (one log line). If the agent has no usable token the page is served without the tag and its report calls are refused.
+- **The `ui` folder** is `AppContext.BaseDirectory\ui`, worked out once in `Program.cs` and used by both the tray item and the link.
+
+**Known limits (read these):**
+
+- **Other Windows users on the same PC can fetch the page.** The link is bound to `127.0.0.1`, so other computers cannot reach it, but any other Windows user or program on this PC can open `http://127.0.0.1:49721/`, read the token in the page, and then ask for the reports. Before the dashboard files existed, the token lived only in `ui-access.token` in your own profile folder; now it is also reachable over the loopback port without any file access. It is accepted for now and is a limit of this design. Browser extensions that may read pages on `127.0.0.1` can read the tag too.
+- **At most 8 connections at once** (the limit the link already had). A browser may keep spare connections open that send nothing; each holds a slot until it closes or the 3 second request timeout ends it, and a ninth connection is dropped. A test records this behaviour; it is not changed.
+- **A running page does not follow an agent restart:** the token changes at every start, so a dashboard tab that stays open across a restart shows its reports as refused until the tab is reloaded.
+- The dashboard files are read from disk on every request, so a `ui` folder copied in later works without a restart.
+
 ### Security notes
 
 - The Origin check keeps ordinary **web pages** out. It is not a defence against another program on this PC, which can send any Origin header it likes. That is why the endpoint exposes only status, nothing sensitive.
@@ -141,7 +159,7 @@ dotnet run --project Dla.Agent
 | `Link/*` | The status endpoint: `LocalStatusLink` (loopback socket, request check), `AgentLinkConfig` (port and allowlist), `AgentStatus` (the JSON), `IAgentLink`. |
 | `AgentApplicationContext.cs` | The tray-only lifecycle: no window, ends when Quit is chosen. It refuses to exist unless the host started. |
 | `Tray/TrayController.cs`, `TrayIconFactory.cs` | The tray icon, its menu and the placeholder icon drawn in code. |
-| `Dashboard/*` | `IDashboard` and `LocalDashboard` (can the dashboard be opened now: link up and `ui\index.html` there), `IBrowserLauncher` and `BrowserLauncher` (the one place that starts another program: it opens only `http://127.0.0.1:<port>/` in the default browser, and only after a click), `StaticFiles` and `StaticResponse` (gives out `ui\index.html` and `ui\assets\<name>` for exact `GET` targets only, never decodes the request text, uses it only as a key into a fresh listing, skips links, adds the token meta tag to the page; **not wired into the link yet**, so nothing is served). |
+| `Dashboard/*` | `IDashboard` and `LocalDashboard` (can the dashboard be opened now: link up and `ui\index.html` there), `IBrowserLauncher` and `BrowserLauncher` (the one place that starts another program: it opens only `http://127.0.0.1:<port>/` in the default browser, and only after a click), `StaticFiles` and `StaticResponse` (gives out `ui\index.html` and `ui\assets\<name>` for exact `GET` targets only, never decodes the request text, uses it only as a key into a fresh listing, skips links, adds the token meta tag to the page; `LocalStatusLink` asks it after the UI-token branch and before the extension checks). |
 | `AgentState.cs` | The agent's "tracking enabled" value (the pause state). Not consent. |
 | `AgentLog.cs` | The small status log, written only after consent. |
 

@@ -6,8 +6,11 @@ using System.Text.RegularExpressions;
 
 namespace Dla.Agent.Link;
 
-/// <summary>The decision for one request: status code with the JSON body and the CORS origin to echo, or 403 with nothing.</summary>
-internal readonly record struct StatusAnswer(int Status, string? Json, string? CorsOrigin);
+/// <summary>
+/// The decision for one request: status code with the JSON body and the CORS origin to echo, or 403 with nothing.
+/// File is set only for a dashboard file (status 200): its type, bytes and headers are then sent instead of Json, and never with CORS.
+/// </summary>
+internal readonly record struct StatusAnswer(int Status, string? Json, string? CorsOrigin, Dashboard.StaticResponse? File = null);
 
 /// <summary>
 /// A tiny local web endpoint for the extension. It answers:
@@ -19,6 +22,8 @@ internal readonly record struct StatusAnswer(int Status, string? Json, string? C
 ///                   -> the report, calculated by the report service on request (read-only; never needs a date)
 ///   GET /dashboard/today
 ///                   -> today's platform times and content counts (UI only; the extension does not get it)
+///   GET /, /index.html, /assets/&lt;name&gt;
+///                   -> the dashboard's own files from the "ui" folder (see Dashboard/StaticFiles); only when the link was given them
 ///
 /// and nothing else: no other path, no other method, no data transfer out of this PC.
 ///
@@ -50,6 +55,7 @@ public sealed partial class LocalStatusLink : IAgentLink
     private readonly IEventSink _sink;
     private readonly Reports.IReportService? _reports;
     private readonly UiAccess? _ui;
+    private readonly Dashboard.StaticFiles? _files;
     private readonly object _gate = new();
     private readonly HashSet<string> _seenIds = new(StringComparer.Ordinal);
     private readonly Queue<string> _seenOrder = new();
@@ -65,10 +71,11 @@ public sealed partial class LocalStatusLink : IAgentLink
 
     private readonly IDisposable? _owned;   // storage upkeep that lives and dies with the link
 
-    public LocalStatusLink(AgentLinkConfig config, IStatusSource status, IAgentLog? log = null, IEventSink? sink = null, Media.MediaCollector? media = null, IDisposable? owned = null, Reports.IReportService? reports = null, UiAccess? ui = null)
+    public LocalStatusLink(AgentLinkConfig config, IStatusSource status, IAgentLog? log = null, IEventSink? sink = null, Media.MediaCollector? media = null, IDisposable? owned = null, Reports.IReportService? reports = null, UiAccess? ui = null, Dashboard.StaticFiles? files = null)
     {
         _reports = reports;
         _ui = ui;
+        _files = files;
         _owned = owned;
         _media = media;
         _config = config;
@@ -229,7 +236,7 @@ public sealed partial class LocalStatusLink : IAgentLink
                 var (header, body) = await ReadRequestAsync(stream, timeout.Token);
                 if (header is null) return;                   // too big, cut off or empty: just hang up
 
-                var answer = Evaluate(header, _config, _status, body, _sink, IsDuplicateAndRecord, ForgetId, AcceptedEvent, _reports, _log, _ui);
+                var answer = Evaluate(header, _config, _status, body, _sink, IsDuplicateAndRecord, ForgetId, AcceptedEvent, _reports, _log, _ui, _files);
                 if (answer.Status is 400 or 500 && header.StartsWith("POST ", StringComparison.Ordinal))
                     _log?.Write($"Browser event refused: HTTP {answer.Status} {answer.Json}");   // a reason code only, never event content
                 await stream.WriteAsync(BuildResponse(answer), timeout.Token);
@@ -492,7 +499,8 @@ public sealed partial class LocalStatusLink : IAgentLink
         Func<string, IReadOnlyList<string>>? enrich = null,
         Reports.IReportService? reports = null,
         IAgentLog? log = null,
-        UiAccess? ui = null)
+        UiAccess? ui = null,
+        Dashboard.StaticFiles? files = null)
     {
         var forbidden = new StatusAnswer(403, null, null);
 
@@ -523,6 +531,15 @@ public sealed partial class LocalStatusLink : IAgentLink
         {
             if (ui is null || headers.ContainsKey("Origin") || !ui.Matches(uiToken)) return forbidden;
             return method == "GET" ? ReportAnswer(target, status, reports, log, corsOrigin: null, allowDashboard: true) ?? forbidden : forbidden;
+        }
+
+        // The dashboard's own files (only when the link was given them). A page from another origin never gets them: the agent's own origin, or
+        // no Origin at all (a same-origin GET carries none), is accepted. A request that carried the UI token has already been decided above.
+        // None of these targets is a route of the extension, so a refused or unknown target simply carries on below, exactly as before.
+        if (files is not null && method == "GET" && (!headers.TryGetValue("Origin", out var ownOrigin) || ownOrigin == $"http://{AgentLinkConfig.LoopbackHost}:{config.Port}"))
+        {
+            var file = files.Serve(method, target);
+            if (file is not null) return new StatusAnswer(200, null, null, file);
         }
 
         // Caller authorization: allowlisted Origin or allowlisted X-DLA-Extension-Id
@@ -624,9 +641,23 @@ public sealed partial class LocalStatusLink : IAgentLink
     private static bool IsToken(string name) =>
         name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '!' or '#' or '$' or '%' or '&' or '\'' or '*' or '+' or '.' or '^' or '`' or '|' or '~');
 
-    private static byte[] BuildResponse(StatusAnswer answer)
+    internal static byte[] BuildResponse(StatusAnswer answer)
     {
         var text = new StringBuilder();
+        if (answer.Status == 200 && answer.File is { } file)
+        {
+            text.Append("HTTP/1.1 200 OK\r\n");
+            text.Append($"Content-Type: {file.ContentType}\r\n");
+            text.Append($"Content-Length: {file.Body.Length}\r\n");
+            foreach (var (name, value) in file.Headers)
+            {
+                if (name.StartsWith("Access-Control", StringComparison.OrdinalIgnoreCase)) continue;   // a dashboard file never gets a CORS header, whatever it is given
+                text.Append($"{name}: {value}\r\n");
+            }
+            text.Append("Connection: close\r\n\r\n");
+            return [.. Encoding.ASCII.GetBytes(text.ToString()), .. file.Body];
+        }
+
         if (answer.Status == 200)
         {
             var body = Encoding.UTF8.GetBytes(answer.Json ?? "{\"ok\":true}");
