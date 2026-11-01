@@ -17,12 +17,14 @@ The tray icon is created **only by `AgentHost`, and only after the consent gate 
 | Item | What it does today |
 |---|---|
 | **Tracking: ON** / **Tracking: OFF** | Toggles the agent's own pause state, and the label and icon colour show it (default ON after consent). **It only changes that value.** Nothing is tracked yet, and the tooltip says so. |
-| **Open dashboard (coming later)** | Disabled until the dashboard exists. |
+| **Open dashboard** | Opens `http://127.0.0.1:49721/` (built from the port constant `AgentLinkConfig.DefaultPort`, never a copy of the number) in your **default browser**. It is greyed out, and says why, unless the agent's link is up **and** the dashboard files are there: **"Open dashboard (not running)"** when the link did not start (for example another program holds the port, so the browser is never sent to someone else's page), **"Open dashboard (files not found)"** when `ui\index.html` is not in the `ui` folder next to `Dla.Agent.exe`. It looks again every time the menu opens, and again at the click, so copying the `ui` folder in needs no restart. A browser that cannot be started gives one line in `agent.log` (the kind of error only) and nothing else. |
 | **Quit** | Removes the icon and ends the program cleanly. |
 
 The pause state lives in memory only, so it is ON again after a restart. Pausing never changes consent.
 
-**Not done yet** (do not assume any of these work): tracking of any kind, any transfer of events from the extension, watching for consent being withdrawn while the agent runs (a deleted consent file takes effect at the next start), an `.exe` package or installer (start-with-Windows is wired, see "Starting automatically", but only for a program file named `Dla.Agent.exe`).
+**The dashboard item is only the first step.** The tray item and the check for the `ui` folder exist, but **the agent does not serve the dashboard files yet** (the next steps add that on the local link). Until then, if you copy a built dashboard into `ui\`, the item turns on and opens a page that the agent still refuses (403). The `ui` folder is not part of the repository and is not built by `dotnet build`.
+
+**Not done yet** (do not assume any of these work): serving the dashboard files, tracking of any kind, any transfer of events from the extension, watching for consent being withdrawn while the agent runs (a deleted consent file takes effect at the next start), an `.exe` package or installer (start-with-Windows is wired, see "Starting automatically", but only for a program file named `Dla.Agent.exe`).
 
 ## Starting automatically
 
@@ -32,7 +34,7 @@ After the user accepts once, nobody runs `dotnet run` or any other command again
 2. The single-instance guard is taken first. A second copy exits silently.
 3. Consent is checked. Valid consent: no window is shown. No consent: the consent window is shown, nothing else exists, and the start-up entry is removed.
 4. After consent only: the tray icon, the local link (a new recording session id), SQLite (`%LocalAppData%\DigitalLifeAnalyzer\dla.db`, 30-day cleanup, import of the older JSONL) start, and the start-up entry is written (once; repeating it changes nothing).
-5. The extension finds the agent on `127.0.0.1` by itself (it asks `/status` and sends events). The agent never starts a browser.
+5. The extension finds the agent on `127.0.0.1` by itself (it asks `/status` and sends events). The agent never starts a browser by itself: it asks Windows to open the default browser **only when you click "Open dashboard" in the tray menu**, and only for its own address `http://127.0.0.1:<port>/` (nothing else can be opened; tests never start a browser).
 
 If the agent itself crashes or is ended, nothing restarts it until the next sign-in: there is deliberately no second watchdog mechanism.
 
@@ -122,7 +124,7 @@ dotnet run --project Dla.Agent
   ```
 
   To start fresh, delete that folder (or just `consent.json`). Always end the agent with **Quit** in the tray menu. Ending it from Task Manager can leave a ghost icon in the tray until you hover over it.
-- Rebuilding fails while the agent is running (the `.exe` is locked). Choose Quit first.
+- Rebuilding fails while the agent is running (the `.exe` is locked). Choose Quit first. To run the tests while the agent is running, build somewhere else: `dotnet test Dla.Agent.sln --artifacts-path .test-build` (the folder holds only `bin` and `obj`, which git ignores; the tests look for `contracts/` above their folder, so keep it inside the repository).
 
 ## How the code is organized
 
@@ -139,6 +141,7 @@ dotnet run --project Dla.Agent
 | `Link/*` | The status endpoint: `LocalStatusLink` (loopback socket, request check), `AgentLinkConfig` (port and allowlist), `AgentStatus` (the JSON), `IAgentLink`. |
 | `AgentApplicationContext.cs` | The tray-only lifecycle: no window, ends when Quit is chosen. It refuses to exist unless the host started. |
 | `Tray/TrayController.cs`, `TrayIconFactory.cs` | The tray icon, its menu and the placeholder icon drawn in code. |
+| `Dashboard/*` | `IDashboard` and `LocalDashboard` (can the dashboard be opened now: link up and `ui\index.html` there), `IBrowserLauncher` and `BrowserLauncher` (the one place that starts another program: it opens only `http://127.0.0.1:<port>/` in the default browser, and only after a click). |
 | `AgentState.cs` | The agent's "tracking enabled" value (the pause state). Not consent. |
 | `AgentLog.cs` | The small status log, written only after consent. |
 

@@ -56,13 +56,14 @@ public class TrayControllerTests
     [Fact]
     public void The_menu_has_exactly_three_items_tracking_dashboard_and_quit()
     {
+        // no dashboard is given here, so the dashboard item has nothing to open and says it is not running
         using var tray = new TrayController(new AgentState());
         var items = Items(tray);
-        Assert.Equal(["Tracking: ON", "Open dashboard (coming later)", "Quit"], items.Select(i => i.Text));
+        Assert.Equal(["Tracking: ON", "Open dashboard (not running)", "Quit"], items.Select(i => i.Text));
     }
 
     [Fact]
-    public void The_dashboard_item_is_disabled_because_it_does_nothing_yet()
+    public void The_dashboard_item_is_disabled_when_there_is_no_dashboard_to_open()
     {
         using var tray = new TrayController(new AgentState());
         Assert.False(Items(tray)[1].Enabled);

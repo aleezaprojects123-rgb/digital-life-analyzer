@@ -19,6 +19,15 @@ public sealed partial class AgentLinkConfig
 {
     public const int DefaultPort = 49721;
     public const string FileName = "agent-link.json";
+
+    /// <summary>The only address the link listens on. It is this PC and nothing else.</summary>
+    public const string LoopbackHost = "127.0.0.1";
+
+    /// <summary>
+    /// The address of the dashboard the agent offers on its own link: http://127.0.0.1:{port}/ . It is built here, from the port,
+    /// so no other file has to repeat the number. It has no path, query or user data.
+    /// </summary>
+    public static string DashboardAddress(int port) => $"http://{LoopbackHost}:{port}/";
     private const int MaxFileBytes = 16 * 1024;
 
     private const string ChromeScheme = "chrome-extension://";   // Chrome and Edge

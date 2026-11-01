@@ -1,5 +1,6 @@
 using System.Windows.Forms;
 using Dla.Agent.Consent;
+using Dla.Agent.Dashboard;
 using Dla.Agent.Link;
 using Dla.Agent.Startup;
 using Dla.Agent.Tray;
@@ -32,10 +33,20 @@ internal static class Program
             log: log,
             utcNow: () => DateTimeOffset.UtcNow);
 
+        // "Open dashboard" in the tray. The tray is created before the link, so the dashboard asks the host's link each time (hostForDashboard is
+        // set right after the host exists). It opens the default browser only when the user clicks the item, never by itself, and tests never use the real launcher.
+        AgentHost? hostForDashboard = null;
+        var dashboard = new LocalDashboard(
+            linkListening: () => hostForDashboard?.Link?.IsListening == true,
+            uiFolder: LocalDashboard.DefaultUiFolder(),
+            port: AgentLinkConfig.DefaultPort,
+            launcher: new BrowserLauncher(),
+            log: log);
+
         // The tray and the local status link (for the browser extension) are created by AgentHost, and only after the consent gate says yes.
         using var host = new AgentHost(
             gate,
-            createTray: () => new TrayController(state),
+            createTray: () => new TrayController(state, dashboard),
             createLink: () =>
             {
                 var status = new AgentStatusProvider(gate, state);
@@ -53,6 +64,7 @@ internal static class Program
             },
             log: log,
             startup: new StartupRegistration(new RunKeyEntry(), log: log));     // the ONE start-with-Windows entry, set up only after consent
+        hostForDashboard = host;
 
         // The icon is removed and the link is closed on every way out: Quit, logoff or shutdown, a crash, application exit and process exit.
         using var exitSource = new SystemExitSource();
