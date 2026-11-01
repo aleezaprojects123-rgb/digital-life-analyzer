@@ -157,3 +157,148 @@ describe("checking what came back", () => {
     await expect(fetchReport("monthly", "current")).rejects.toMatchObject({ kind: "malformed" });
   });
 });
+
+// ---- served by the agent: the access token in the page ---------------------------------------------------------------------
+// TEST DATA: made-up tokens with the shape of the agent's (43 characters of A-Z a-z 0-9 _ -). They belong to nothing.
+const TOKEN = "T0kenT0kenT0kenT0kenT0kenT0kenT0kenT0kenT0k";
+const OTHER_TOKEN = "N3wT0kenN3wT0kenN3wT0kenN3wT0kenN3wT0ken";
+const TAG = 'meta[name="dla-ui-token"]';
+
+function setTokenTag(content) {
+  const meta = document.createElement("meta");
+  meta.setAttribute("name", "dla-ui-token");
+  if (content !== undefined) meta.setAttribute("content", content);
+  document.head.append(meta);
+  return meta;
+}
+
+const ALL_ROUTES = [
+  ["today", () => fetchToday(), "/dashboard/today"],
+  ["weekly current", () => fetchReport("weekly", "current"), "/reports/weekly/current"],
+  ["weekly previous", () => fetchReport("weekly", "previous"), "/reports/weekly/previous"],
+  ["monthly current", () => fetchReport("monthly", "current"), "/reports/monthly/current"],
+  ["monthly previous", () => fetchReport("monthly", "previous"), "/reports/monthly/previous"],
+];
+const headerNames = (call) => Object.keys(call[1].headers).map((h) => h.toLowerCase());
+
+describe("served by the agent: the token in the page's meta tag", () => {
+  afterEach(() => document.head.querySelectorAll(TAG).forEach((m) => m.remove()));
+
+  it.each(ALL_ROUTES)("%s: sends the tag's value as X-DLA-UI-Token, to a relative address on the page's own origin", async (_name, read, route) => {
+    setTokenTag(TOKEN);
+    const fn = stubFetch({ status: 200, body: route === "/dashboard/today" ? rawToday() : rawReport() });
+    await read();
+    const [url, options] = fn.mock.calls[0];
+    expect(url).toBe(route); // not /agent/..., which only the dev server answers
+    expect(url).toMatch(/^\/[^/]/); // relative to the page's own address: no scheme, no host, not protocol-relative
+    expect(url).not.toMatch(/:\/\/|\/\//);
+    expect(options.headers).toEqual({ Accept: "application/json", "X-DLA-UI-Token": TOKEN });
+    expect(options.cache).toBe("no-store");
+    expect(options.credentials).toBe("omit");
+  });
+
+  it("asks exactly the five routes, each once, and nothing else", async () => {
+    setTokenTag(TOKEN);
+    const fn = vi.fn(async (url) => ({ ok: true, status: 200, json: async () => (url === "/dashboard/today" ? rawToday() : rawReport()) }));
+    vi.stubGlobal("fetch", fn);
+    for (const [, read] of ALL_ROUTES) await read();
+    expect(fn.mock.calls.map((c) => c[0])).toEqual(ALL_ROUTES.map((r) => r[2]));
+    expect(fn.mock.calls.every((c) => c[1].headers["X-DLA-UI-Token"] === TOKEN)).toBe(true);
+  });
+
+  it("trims spaces around the value", async () => {
+    setTokenTag(`  ${TOKEN}\n`);
+    const fn = stubFetch({ status: 200, body: rawToday() });
+    await fetchToday();
+    expect(fn.mock.calls[0][1].headers["X-DLA-UI-Token"]).toBe(TOKEN);
+  });
+
+  it.each([
+    ["no tag at all", null],
+    ["a tag with no content attribute", undefined],
+    ["an empty tag", ""],
+    ["a tag with only spaces", "   "],
+  ])("%s: no token header, and the development address /agent/... as before", async (_name, content) => {
+    if (content !== null) setTokenTag(content);
+    const fn = stubFetch({ status: 200, body: rawToday() });
+    await fetchToday();
+    const call = fn.mock.calls[0];
+    expect(call[0]).toBe("/agent/dashboard/today");
+    expect(headerNames(call)).toEqual(["accept"]);
+    expect(call[1].headers).toEqual({ Accept: "application/json" });
+  });
+
+  it.each([
+    ["too short", "abc"],
+    ["a space inside", "T0kenT0kenT0ken T0kenT0kenT0ken"],
+    ["a quote", `T0kenT0kenT0kenT0kenT0ken"><script>`],
+    ["a line break", "T0kenT0kenT0kenT0ken\r\nX-Evil: 1"],
+    ["a non-ASCII letter", "T0kenT0kenT0kenT0kenT0kenT0kenÉ"],
+    ["too long", "a".repeat(129)],
+  ])("a value that does not look like a token (%s) is never put into a header", async (_name, content) => {
+    setTokenTag(content);
+    const fn = stubFetch({ status: 200, body: rawToday() });
+    await fetchToday();
+    expect(fn.mock.calls[0][0]).toBe("/agent/dashboard/today");
+    expect(headerNames(fn.mock.calls[0])).toEqual(["accept"]);
+  });
+
+  it("reads the page at every request: a changed or removed tag is followed, nothing is remembered", async () => {
+    const meta = setTokenTag(TOKEN);
+    const fn = stubFetch({ status: 200, body: rawToday() });
+    await fetchToday();
+    meta.setAttribute("content", OTHER_TOKEN);
+    await fetchToday();
+    meta.remove();
+    await fetchToday();
+    expect(fn.mock.calls.map((c) => c[1].headers["X-DLA-UI-Token"])).toEqual([TOKEN, OTHER_TOKEN, undefined]);
+    expect(fn.mock.calls.map((c) => c[0])).toEqual(["/dashboard/today", "/dashboard/today", "/agent/dashboard/today"]);
+  });
+
+  it("a 403 is still 'refused', with the token sent", async () => {
+    setTokenTag(TOKEN);
+    stubFetch({ status: 403, body: null });
+    await expect(fetchToday()).rejects.toMatchObject({ name: "AgentError", kind: "refused", status: 403 });
+  });
+
+  describe("the token never leaks", () => {
+    const answers = [
+      ["refused (403)", { status: 403, body: null }],
+      ["failed (500)", { status: 500, body: { error: "report_failed" } }],
+      ["unreachable (502)", { status: 502, body: {} }],
+      ["malformed (not JSON)", { status: 200, notJson: true }],
+      ["malformed (not a report)", { status: 200, body: { nonsense: true } }],
+      ["unreachable (the browser's own error carries the token in its text)", new TypeError(`Failed to fetch ${TOKEN}`)],
+    ];
+
+    it.each(answers)("an error is built only from its kind and status: %s", async (_name, answer) => {
+      setTokenTag(TOKEN);
+      stubFetch(answer);
+      const error = await fetchToday().catch((e) => e);
+      expect(error).toBeInstanceOf(AgentError);
+      const everything = [error.message, error.name, error.kind, String(error.status), String(error), error.stack, JSON.stringify({ ...error }), Object.getOwnPropertyNames(error).map((n) => String(error[n])).join("|")].join("\n");
+      expect(everything).not.toContain(TOKEN);
+    });
+
+    it("nothing is logged, stored or left on the page", async () => {
+      const spies = ["log", "info", "warn", "error", "debug"].map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+      setTokenTag(TOKEN);
+      for (const [, answer] of answers) {
+        stubFetch(answer);
+        await fetchToday().catch(() => {});
+      }
+      stubFetch({ status: 200, body: rawToday() });
+      await fetchToday();
+
+      const logged = spies.flatMap((s) => s.mock.calls).flat().map((a) => String(a?.stack ?? a));
+      expect(logged.join("\n")).not.toContain(TOKEN);
+      expect(JSON.stringify({ ...window.localStorage })).not.toContain(TOKEN);
+      expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(TOKEN);
+      expect(document.cookie).not.toContain(TOKEN);
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+      expect(document.title).not.toContain(TOKEN);
+      expect(document.head.querySelector(TAG)?.getAttribute("content")).toBe(TOKEN); // only the page's own tag still holds it
+      spies.forEach((s) => s.mockRestore());
+    });
+  });
+});

@@ -2,8 +2,16 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { agentProxyOptions, PREFIX } from "./dev/agentBridge.js";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // The built page is served by the agent from its "ui" folder, at http://127.0.0.1:<port>/, so every file it loads is named
+  // relative to the page ("./assets/..."). The dev server keeps the usual "/".
+  base: command === "build" ? "./" : "/",
   plugins: [react()],
+  build: {
+    // No file is turned into a data: address inside the page or its scripts and styles: every picture stays a file in assets/, which the
+    // agent's content security policy (img-src 'self') allows and a data: address would not.
+    assetsInlineLimit: 0,
+  },
   server: {
     port: 5173,
     strictPort: true,
@@ -20,4 +28,4 @@ export default defineConfig({
     globals: true,
     setupFiles: "./src/test/setup.js",
   },
-});
+}));

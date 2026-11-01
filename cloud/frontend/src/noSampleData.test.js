@@ -66,9 +66,10 @@ describe("one place reads data", () => {
     expect(callers).toEqual(["src/dataSource.js"]);
   });
 
-  it("the page only ever calls the /agent prefix", () => {
+  it("the page only ever calls its own address: the /agent prefix in development, nothing in front of the route when served by the agent", () => {
     const text = read(path.join(FRONTEND, "src", "dataSource.js"));
     expect(text).toContain('export const AGENT_BASE = "/agent";');
+    expect(text).toContain('const SERVED_BASE = "";');
     expect(text.match(/https?:\/\//g)).toBeNull();
     expect(text).not.toMatch(/127\.0\.0\.1|localhost|49721/);
   });
@@ -139,15 +140,63 @@ describe("everything stays local: no remote images, no CDN, no external requests
   });
 });
 
-describe("the token stays out of the browser", () => {
-  it("no browser file names the token, its header or its file", () => {
+describe("the token stays out of the browser code, except for reading it from the page and sending it", () => {
+  const DATA_SOURCE = path.join(FRONTEND, "src", "dataSource.js");
+  const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+
+  it("no browser file names the token's file or folder", () => {
     for (const file of BROWSER_CODE) {
       const text = read(file);
       expect(text, name(file)).not.toMatch(/ui-access/i);
-      expect(text, name(file)).not.toMatch(/X-DLA-UI-Token/i);
       expect(text, name(file)).not.toMatch(/LOCALAPPDATA/i);
       expect(text, name(file)).not.toMatch(/DigitalLifeAnalyzer/);
     }
+  });
+
+  it("the header and the meta tag are named in dataSource.js only, once each, as a plain constant", () => {
+    for (const file of BROWSER_CODE.filter((f) => f !== DATA_SOURCE)) {
+      expect(read(file), name(file)).not.toMatch(/X-DLA-UI-Token|dla-ui-token/i);
+    }
+    const code = withoutComments(read(DATA_SOURCE));
+    expect(code.match(/X-DLA-UI-Token/gi)).toHaveLength(1);
+    expect(code).toContain('const TOKEN_HEADER = "X-DLA-UI-Token";');
+    expect(code.match(/\bdla-ui-token\b/g)).toHaveLength(1); // (lower case: the header's name has capitals)
+    expect(code).toContain('const TOKEN_META = "dla-ui-token";');
+  });
+
+  it("the value is read only from the meta tag, sent only in that header, and never logged or stored", () => {
+    const code = withoutComments(read(DATA_SOURCE));
+    expect(code).toContain('document.querySelector(`meta[name="${TOKEN_META}"]`)?.getAttribute("content")');
+    expect(code.match(/headers\[TOKEN_HEADER\] = token;/g)).toHaveLength(1);
+    expect(code).not.toMatch(/\bconsole\b|localStorage|sessionStorage|document\.cookie|indexedDB|\bwindow\.name\b|history\.|location\./);
+    expect(code).not.toMatch(/\bnew\s+AgentError\([^)]*token/i); // an error never carries it
+    expect(code).not.toMatch(/(^|\n)(export )?(let|var) .*token/i); // no module-level variable holds it (it is read per request)
+  });
+
+  it("no token value is written into any browser file", () => {
+    for (const file of BROWSER_CODE) {
+      const literals = [...read(file).matchAll(/(["'`])([A-Za-z0-9_-]{24,})\1/g)].map((m) => m[2]);
+      expect(literals, `${name(file)} has a long token-like string`).toEqual([]);
+    }
+  });
+
+  it("no browser file other than dataSource.js mentions a token at all", () => {
+    for (const file of BROWSER_CODE.filter((f) => f !== DATA_SOURCE)) {
+      expect(read(file), name(file)).not.toMatch(/token/i);
+    }
+  });
+
+  it("the page's source index.html holds no token and no placeholder for one", () => {
+    const html = read(path.join(FRONTEND, "index.html"));
+    expect(html).not.toMatch(/token|X-DLA|%[A-Z_]+%|\{\{|\$\{|<meta[^>]*dla/i);
+  });
+
+  it("vite.config.js builds for the agent: relative base for a build, no data: addresses", () => {
+    const config = read(path.join(FRONTEND, "vite.config.js"));
+    expect(config).toContain('base: command === "build" ? "./" : "/"');
+    expect(config).toMatch(/assetsInlineLimit:\s*0\b/);
+    expect(config).toContain("[PREFIX]: agentProxyOptions()"); // the development proxy is still there
+    expect(config).toContain('"/api": "http://127.0.0.1:8000"');
   });
 
   it("browser code never imports the dev bridge or any Node module", () => {

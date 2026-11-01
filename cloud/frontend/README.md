@@ -89,9 +89,42 @@ browser page ──GET /agent/dashboard/today──▶ Vite dev server ──GET
 - Only a `GET` of the five report routes is forwarded, with no query string, and only from this page itself. Everything else (`/status`, `/events`, other websites' requests) gets a 404 and never reaches the agent.
 - Only the headers `Host`, `Accept` and `User-Agent` are forwarded; `Origin`, `Referer`, cookies and the rest are dropped.
 - If the agent is not running the bridge answers 502, and the page shows "Can't reach...".
-- It exists **only inside `npm run dev`**. In a production build (`npm run build`) nothing answers `/agent/...`, so the built page would show "Can't reach...". It is not a way to publish the dashboard.
+- It exists **only inside `npm run dev`**. It is not how the finished dashboard reaches the agent: that is "Served by the agent", below.
 
-The page itself only knows the prefix `/agent` and the five route names, and all reading is in one file, [src/dataSource.js](src/dataSource.js). If the final UI uses another way to talk to the agent, only that file changes.
+In development the page knows the prefix `/agent` and the five route names, and all reading is in one file, [src/dataSource.js](src/dataSource.js).
+
+## Served by the agent
+
+The finished dashboard is not run with `npm run dev`. The Windows agent serves the built files itself, on its own local link, and the page is opened from the tray item **Open dashboard** (`http://127.0.0.1:49721/`). Nothing else is needed: no Node, no dev server.
+
+```
+agent (127.0.0.1:49721)
+  GET /                 -> dist/index.html, with <meta name="dla-ui-token" content="..."> added after <head>
+  GET /assets/<file>    -> the script, the stylesheet and the platform icons
+  GET /dashboard/today, GET /reports/...   (the page asks these, with X-DLA-UI-Token, on the same address)
+```
+
+- **The token.** The agent adds the meta tag when it serves the page. [src/dataSource.js](src/dataSource.js) reads the tag at the moment of each request, sends the value as `X-DLA-UI-Token` on its `GET`s, and keeps it nowhere: not in a variable, in storage, in a log, in an error or on the screen. A tag that is missing, empty or does not look like a token (letters, digits, `_` and `-`, 16 to 128 of them) counts as "no token". `index.html` in this folder holds no token and no placeholder; the agent adds it.
+- **Which address.** A page that has a usable token is being served by the agent, so it asks `/dashboard/today` and `/reports/...` on its own address (relative URLs, no scheme and no host). A page without one is the development page, so it asks `/agent/...` as before and sends no token (the dev bridge adds it).
+- **No cookies, no `Origin`.** The requests are same-origin `GET`s with `credentials: "omit"`; a browser sends no `Origin` header for those, which is what the agent requires next to the token. (Not yet confirmed in a real browser: check once by hand in Edge, Chrome and Firefox that the page loads data and does not show "not sharing reports".)
+- **A tab left open across an agent restart** keeps the old token (the agent makes a new one at every start), so its reports show "not sharing reports right now" until you reload the tab.
+- **What the build must look like** (`vite.config.js`): `base: "./"` for `npm run build` (the files are named relative to the page), and `assetsInlineLimit: 0` (no picture becomes a `data:` address; the agent's content security policy allows images from the page's own address only). `src/dist.test.js` builds the page into a throwaway folder and checks it against the agent's rules: every file is `index.html` or directly in `assets/`, names are 4 to 100 characters of `A-Z a-z 0-9 . _ -` with an allowed lower-case extension (`js css png svg ico webp woff2`), nothing is over 5 MB, the page has a `<head>`, nothing is inline, nothing is a `data:` address, and no web address appears except React's own strings (the XML namespace names and the start of React's "minified error" link, none of which is ever loaded).
+
+### Put the build into the agent's `ui` folder (development)
+
+The agent looks for `ui` next to `Dla.Agent.exe`. When you start it with `dotnet run --project Dla.Agent` from `device/agent/`, that folder is the build output, `device\agent\Dla.Agent\bin\Debug\net10.0-windows10.0.19041.0\` (the project sets no other output path), so the folder is `...\bin\Debug\net10.0-windows10.0.19041.0\ui`. From the **repository root** (PowerShell), first build the dashboard:
+
+```
+npm --prefix cloud/frontend run build
+```
+
+then mirror `dist` into the agent's `ui` folder (this makes the folder if needed and removes files that are no longer in `dist`, so old hashed file names do not pile up; robocopy reports 1 when it copied something, which is success):
+
+```
+robocopy cloud\frontend\dist device\agent\Dla.Agent\bin\Debug\net10.0-windows10.0.19041.0\ui /MIR
+```
+
+The agent reads the files on every request, so no restart is needed. `bin` is ignored by git; a clean or a deleted `bin` removes `ui`, so copy it again. The finished package gets the `ui` folder from a publish script (a later step).
 
 ## What the agent sends (field names)
 
@@ -108,7 +141,7 @@ npm test
 npm run build
 ```
 
-- `npm test` runs the automatic tests. No browser and no agent are needed: the agent is faked. **Test data is only inside test files and is marked as made up.** A test also checks that none of the concept file's sample values and no written-out time or count appear in the shipped code, that only `src/dataSource.js` reads data, and that the token is never named in the browser code. One group of tests starts a real Vite dev server and a stand-in agent that refuses requests the way the real one does, to check the bridge.
+- `npm test` runs the automatic tests. No browser and no agent are needed: the agent is faked. **Test data is only inside test files and is marked as made up.** A test also checks that none of the concept file's sample values and no written-out time or count appear in the shipped code, that only `src/dataSource.js` reads data, and that the token's header and meta tag are named only there, read only from the page and never written, logged or stored. `src/dist.test.js` runs a real production build into a temporary folder (a few seconds). One group of tests starts a real Vite dev server and a stand-in agent that refuses requests the way the real one does, to check the bridge.
 - `npm run build` makes the production files in `dist/` (ignored by git).
 
 ## Files
@@ -127,4 +160,5 @@ npm run build
 | `dev/agentBridge.js` | The development-only bridge described above. Never imported by the page. |
 | `design/dashboard-concept.html.html` | The visual concept (a picture; its numbers are not used). |
 | `src/*.test.js(x)`, `dev/agentBridge.test.js`, `src/test/setup.js` | Automatic tests (Vitest and Testing Library). |
-| `vite.config.js` | Dev server on port 5173, the `/agent` bridge, the `/api` forward to the backend, and the test setup. |
+| `src/dist.test.js`, `src/App.served.test.jsx` | The real build checked against the agent's rules; the whole page tested as the agent serves it (token tag present). |
+| `vite.config.js` | Dev server on port 5173, the `/agent` bridge, the `/api` forward to the backend, the production build settings for the agent (`base: "./"`, `assetsInlineLimit: 0`), and the test setup. |
