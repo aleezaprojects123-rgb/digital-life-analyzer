@@ -141,7 +141,7 @@ dotnet run --project Dla.Agent
 | `Link/*` | The status endpoint: `LocalStatusLink` (loopback socket, request check), `AgentLinkConfig` (port and allowlist), `AgentStatus` (the JSON), `IAgentLink`. |
 | `AgentApplicationContext.cs` | The tray-only lifecycle: no window, ends when Quit is chosen. It refuses to exist unless the host started. |
 | `Tray/TrayController.cs`, `TrayIconFactory.cs` | The tray icon, its menu and the placeholder icon drawn in code. |
-| `Dashboard/*` | `IDashboard` and `LocalDashboard` (can the dashboard be opened now: link up and `ui\index.html` there), `IBrowserLauncher` and `BrowserLauncher` (the one place that starts another program: it opens only `http://127.0.0.1:<port>/` in the default browser, and only after a click). |
+| `Dashboard/*` | `IDashboard` and `LocalDashboard` (can the dashboard be opened now: link up and `ui\index.html` there), `IBrowserLauncher` and `BrowserLauncher` (the one place that starts another program: it opens only `http://127.0.0.1:<port>/` in the default browser, and only after a click), `StaticFiles` and `StaticResponse` (gives out `ui\index.html` and `ui\assets\<name>` for exact `GET` targets only, never decodes the request text, uses it only as a key into a fresh listing, skips links, adds the token meta tag to the page; **not wired into the link yet**, so nothing is served). |
 | `AgentState.cs` | The agent's "tracking enabled" value (the pause state). Not consent. |
 | `AgentLog.cs` | The small status log, written only after consent. |
 
