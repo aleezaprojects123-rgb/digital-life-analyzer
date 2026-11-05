@@ -1,4 +1,4 @@
-import { Donut, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard } from "./components.jsx";
+import { Donut, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection } from "./components.jsx";
 import { fetchToday } from "./dataSource.js";
 import { formatDuration, formatLongDate } from "./format.js";
 import { cardsFromToday, donutShares, highlightText } from "./model.js";
@@ -49,6 +49,7 @@ export default function TodayPage() {
           <span>{highlight}</span>
         </div>
       ) : null}
+      {today.sites ? <SitesSection sites={today.sites} /> : null}
       <div className="grid lower-grid">
         <article className="card chart-card">
           <h2>Today's time by platform</h2>

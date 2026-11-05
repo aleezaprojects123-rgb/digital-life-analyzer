@@ -72,6 +72,14 @@ Each platform card (Today, Weekly, Monthly) and each row of the donut legend sho
 
 When the fair comparison can not be worked out (a report without a day list, or the date of this PC outside the period) the page falls back to comparing the whole periods and says so in the note. "Today" is this PC's date (`new Date()`), the same PC the agent runs on. Two finished periods are always compared as a whole.
 
+## Top videos / links and Sites
+
+The agent adds two optional lists to `/dashboard/today` and the four `/reports/...` answers (names from `device/agent/Dla.Agent/Reports/ReportBreakdowns.cs`). Both are **optional**: an older agent does not send them, and then the page looks exactly as before (no new button, no Sites section).
+
+- **`links`**: always the four platforms in order, each with `items` (`title`, `activityType`, `seconds`, `visits`), `untitled` (`seconds`, `visits`) and `notListed` (`items`, `seconds`, `visits`). Under each of the four platform cards there is a collapsed **Top videos / links** button (a real button with `aria-expanded`). Opened, it lists the titles with a short kind label (Video, Short, Reel), the time and the visits, then "and N more" for `notListed` and "Untitled (N items)" for `untitled` (the agent sends no item count for untitled, so N is its visits). A platform with no titles says "No titles recorded yet"; Facebook says "Titles aren't recorded for Facebook". "Other sites" has no such section. Times in these rows use the short form of the bar labels (`13m`, `<1m`, `1h 10m`).
+- **`sites`**: below the platform cards on all three screens, "Main sites (5 minutes or more)" and "Quick visits (under 5 minutes)", each a compact list of domain and time. **The agent's `quickVisit` flag decides the list; the page never works out the 5 minutes itself.** The quick-visit total line is the agent's `quickVisitSites` and `quickVisitSeconds` (they also count sites the agent's 100-site limit left out, which appear as "and N more"). With no sites it says "No other sites tracked in this period". The existing "Other sites" card stays.
+- **Titles and domains are untrusted text.** `dataSource.js` drops bad entries, removes control, zero-width and direction-override characters, collapses spaces and cuts a title to 200 and a domain to 120 characters (and 50 items per platform, 300 sites); the screens show them as plain React text only (never HTML, never a link), with `dir="auto"`, cut by CSS, with the full text in the tooltip. A test scans the code for HTML injection and links. The line "Titles and sites stay on this PC" is shown with the Sites section: they come only from the agent on this PC and nothing here sends them anywhere.
+
 ## How the page reaches the agent (development bridge)
 
 > **DEVELOPMENT ONLY.** How the final UI talks to the agent is **Aleeza's decision**. This bridge is only a way to see real data while the screens are built.
@@ -160,5 +168,6 @@ npm run build
 | `dev/agentBridge.js` | The development-only bridge described above. Never imported by the page. |
 | `design/dashboard-concept.html.html` | The visual concept (a picture; its numbers are not used). |
 | `src/*.test.js(x)`, `dev/agentBridge.test.js`, `src/test/setup.js` | Automatic tests (Vitest and Testing Library). |
+| `src/TitlesAndSites.test.jsx`, `src/App.lists.test.jsx` | The titles section and the Sites section on their own, and on the three screens (with the lists, without them, empty, and with markup in the text). |
 | `src/dist.test.js`, `src/App.served.test.jsx` | The real build checked against the agent's rules; the whole page tested as the agent serves it (token tag present). |
 | `vite.config.js` | Dev server on port 5173, the `/agent` bridge, the `/api` forward to the backend, the production build settings for the agent (`base: "./"`, `assetsInlineLimit: 0`), and the test setup. |

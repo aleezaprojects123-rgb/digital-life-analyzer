@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import {
-  BarChart, Comparison, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, StatusBadge,
+  BarChart, Comparison, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection, StatusBadge,
 } from "./components.jsx";
 import { fetchReport } from "./dataSource.js";
 import { formatDuration, formatMonthRange, formatWeekRange, localToday, weekdayShort } from "./format.js";
@@ -125,6 +125,7 @@ export default function ReportPage({ kind }) {
           This {words.unit} is still in progress, so it is compared with the whole of last {words.unit}.
         </p>
       ) : null}
+      {shown.sites ? <SitesSection sites={shown.sites} /> : null}
     </section>
   );
 }

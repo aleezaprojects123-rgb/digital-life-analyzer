@@ -117,6 +117,22 @@ describe("everything stays local: no remote images, no CDN, no external requests
     }
   });
 
+  it("titles and domains are only ever shown as plain text: no HTML is built from data, and nothing becomes a link", () => {
+    for (const file of BROWSER_CODE) {
+      const text = read(file);
+      expect(text, name(file)).not.toMatch(/dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|\beval\s*\(|new Function\b/);
+      expect(text, name(file)).not.toMatch(/<a[\s>]|\bhref\s*=|window\.open|location\s*=/);
+    }
+    const components = read(path.join(FRONTEND, "src", "components.jsx"));
+    expect(components.match(/dir="auto"/g)?.length ?? 0).toBeGreaterThanOrEqual(2); // a title and a domain
+  });
+
+  it("the new lists have no fixed titles or sites in the shipped code (only the agent's data is shown)", () => {
+    for (const file of BROWSER_CODE) {
+      expect(read(file), name(file)).not.toMatch(/\.example\.(org|com|net)|example\.org/);
+    }
+  });
+
   const ICON_DIR = path.join(FRONTEND, "src", "assets", "platform-icons");
   const iconFiles = fs.existsSync(ICON_DIR) ? fs.readdirSync(ICON_DIR) : [];
 

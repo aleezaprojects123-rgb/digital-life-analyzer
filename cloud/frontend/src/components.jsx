@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { barHeights, conicGradient, DONUT_COLORS, gridlines, statusBadge } from "./model.js";
-import { formatDuration, formatDurationShort } from "./format.js";
+import { useId, useState } from "react";
+import { activityLabel, barHeights, conicGradient, DONUT_COLORS, gridlines, statusBadge } from "./model.js";
+import { countWord, formatDuration, formatDurationShort } from "./format.js";
 import { PLATFORM_ICON_NAMES, platformIconUrl } from "./platformIcons.js";
 
 // ---- the three states every page can be in -------------------------------------------------------------------------
@@ -87,7 +87,112 @@ export function PlatformCard({ card }) {
       </div>
       <div className="platform-time">{formatDuration(card.seconds)}</div>
       <div className="platform-count">{card.detail}</div>
+      {card.links ? <TopTitles card={card} /> : null}
     </article>
+  );
+}
+
+/**
+ * "Top videos / links" under a platform card: collapsed until the button is used. Every title comes from a web page, so it is
+ * untrusted: it is only ever put on the screen as TEXT (never as HTML, never as a link), its direction is worked out from the
+ * text itself (dir="auto") and CSS cuts a long one. The agent sends the rows already sorted and already limited to the top 10.
+ * A card whose answer had no `links` (an older agent) has no such section at all.
+ */
+function TopTitles({ card }) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const { items, untitled, notListed } = card.links;
+  const hasUntitled = untitled.items > 0 || untitled.visits > 0 || untitled.seconds > 0;
+
+  return (
+    <div className="titles">
+      <button type="button" className="titles-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((o) => !o)}>
+        <span className="titles-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
+        Top videos / links{" "}<span className="sr-only">on {card.name}</span>
+      </button>
+      <div id={bodyId} className="titles-body" hidden={!open}>
+        {card.key === "facebook" ? (
+          <p className="titles-empty">Titles aren't recorded for Facebook</p>
+        ) : (
+          <>
+            {items.length === 0 ? (
+              <p className="titles-empty">No titles recorded yet</p>
+            ) : (
+              <ul className="title-list">
+                {items.map((item, i) => (
+                  <li key={`${i}|${item.activityType}|${item.title}`}>
+                    <span className="title-text" dir="auto" title={item.title}>{item.title}</span>
+                    <span className="title-meta">
+                      {activityLabel(item.activityType)} · {formatDurationShort(item.seconds)} · {countWord(item.visits, "visit")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {notListed.items > 0 ? (
+              <p className="titles-more">and {notListed.items} more · {formatDurationShort(notListed.seconds)}</p>
+            ) : null}
+            {hasUntitled ? (
+              <p className="titles-more">Untitled ({countWord(untitled.items, "item")}) · {formatDurationShort(untitled.seconds)}</p>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The sites of the period that are not one of the four platforms, in two lists: the agent's own flag decides which list a site is
+ * in (this code never works out the 5 minutes itself). The domains are untrusted text, shown as plain text only.
+ */
+export function SitesSection({ sites }) {
+  const headingId = useId();
+  const main = sites.sites.filter((s) => !s.quickVisit);
+  const quick = sites.sites.filter((s) => s.quickVisit);
+  const more = sites.notListed;
+  const nothing = sites.sites.length === 0 && more.sites === 0 && !(more.seconds > 0);
+
+  return (
+    <section className="card sites-card" aria-labelledby={headingId}>
+      <h2 id={headingId}>Sites</h2>
+      {nothing ? (
+        <p className="titles-empty">No other sites tracked in this period</p>
+      ) : (
+        <div className="sites-grid">
+          <div>
+            <h3>Main sites (5 minutes or more)</h3>
+            {main.length === 0 ? <p className="titles-empty">None in this period</p> : <SiteList sites={main} />}
+          </div>
+          <div>
+            <h3>Quick visits (under 5 minutes)</h3>
+            {sites.quickVisitSites > 0 ? (
+              <p className="quick-total">{countWord(sites.quickVisitSites, "site")} · {formatDurationShort(sites.quickVisitSeconds)} in total</p>
+            ) : null}
+            {quick.length === 0 ? <p className="titles-empty">None in this period</p> : <SiteList sites={quick} />}
+            {more.sites > 0 ? (
+              <p className="titles-more">and {more.sites} more · {formatDurationShort(more.seconds)}</p>
+            ) : more.seconds > 0 ? (
+              <p className="titles-more">Pages without a site name · {formatDurationShort(more.seconds)}</p>
+            ) : null}
+          </div>
+        </div>
+      )}
+      <p className="subtle sites-privacy">Titles and sites stay on this PC</p>
+    </section>
+  );
+}
+
+function SiteList({ sites }) {
+  return (
+    <ul className="site-list">
+      {sites.map((site, i) => (
+        <li key={`${i}|${site.domain}`}>
+          <span className="site-domain" dir="auto" title={site.domain}>{site.domain}</span>
+          <span className="site-time">{formatDurationShort(site.seconds)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

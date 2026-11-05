@@ -31,6 +31,13 @@ const REPORT_CONTENT_KEY = {
   "facebook/reel": "reels",
 };
 
+// A short label for the agent's activity types of content. Anything else (the text is untrusted) is just "Item".
+const ACTIVITY_LABELS = { video: "Video", short_video: "Short", reel: "Reel" };
+
+export function activityLabel(activityType) {
+  return Object.hasOwn(ACTIVITY_LABELS, activityType) ? ACTIVITY_LABELS[activityType] : "Item";
+}
+
 /** Colours of the donut, in the order of the platforms and then "Other". They are CSS variables of the theme. */
 export const DONUT_COLORS = ["var(--accent)", "var(--teal)", "var(--purple)", "var(--pink)", "#9ca9bb"];
 
@@ -45,6 +52,15 @@ export function contentText(platform, content) {
   return words.map(([key, singular]) => countWord(content[key] ?? 0, singular)).join(" · ");
 }
 
+/**
+ * The agent's titles list of one platform (see dataSource.js), as `{ links }` to spread into its card, or `{}` when the agent sent
+ * none (an older agent) so the card has no titles section at all. "Other sites" never has one.
+ */
+function linksOf(links, platform) {
+  const found = Array.isArray(links) ? links.find((l) => l.platform === platform) : undefined;
+  return found ? { links: found } : {};
+}
+
 /** Cards for the platform row. Today's data already has the content per platform. */
 export function cardsFromToday(today) {
   const cards = today.platforms.map((p) => ({
@@ -54,6 +70,7 @@ export function cardsFromToday(today) {
     seconds: p.seconds,
     detail: contentText(p.platform, p.content),
     content: p.content,
+    ...linksOf(today.links, p.platform),
   }));
   return [...cards, otherCard(today.otherSeconds)];
 }
@@ -73,6 +90,7 @@ export function cardsFromReport(report) {
       seconds: p.seconds,
       detail: contentText(p.platform, content),
       content,
+      ...linksOf(report.links, p.platform),
     };
   });
   return [...cards, otherCard(report.otherSeconds)];

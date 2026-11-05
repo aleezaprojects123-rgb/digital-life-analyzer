@@ -93,6 +93,82 @@ const list = (v) => {
   return v;
 };
 
+// ---- the two optional lists: links (titles per platform) and sites ------------------------------------------------------
+//
+// The agent adds `links` and `sites` to the report answers. An older agent does not send them, so both are OPTIONAL: when a
+// list is missing or is not the shape described here it is left out (the key is not even present), and the numbers above are
+// shown as before. Everything in them is untrusted text (a page title, a domain): it is cleaned here, kept short, and is only
+// ever shown as plain text. A bad entry is dropped on its own; it never fails the whole answer.
+
+const MAX_TITLE_CHARS = 200;
+const MAX_DOMAIN_CHARS = 120;
+const MAX_ITEMS = 50; // the agent lists 10 per platform
+const MAX_SITES = 300; // the agent lists 100
+// Control characters, zero-width characters and the text-direction overrides (which can make text read in another order).
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
+
+/** Plain, short, single-line text; "" for anything that is not a string. */
+function cleanText(value, max) {
+  if (typeof value !== "string") return "";
+  return [...value.replace(UNSAFE_TEXT, " ").replace(/\s+/g, " ").trim()].slice(0, max).join("");
+}
+
+const plainSeconds = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
+
+/** { items, seconds, visits } from the agent's `untitled` / `notListed` object; zeros when it is not usable. */
+function parseRemainder(raw) {
+  if (!isObject(raw)) return { items: 0, seconds: 0, visits: 0 };
+  const visits = isCount(raw.visits) ? raw.visits : 0;
+  // The agent's `untitled` has no `items`, only visits (the sum of content_count), which is the number of items it stands for.
+  return { items: isCount(raw.items) ? raw.items : visits, seconds: plainSeconds(raw.seconds) ?? 0, visits };
+}
+
+function parseLinks(raw) {
+  if (!Array.isArray(raw)) return null;
+  const platforms = [];
+  for (const entry of raw.slice(0, 8)) {
+    const platform = cleanText(isObject(entry) ? entry.platform : "", 30).toLowerCase();
+    if (!platform || platforms.some((p) => p.platform === platform)) continue;
+    const items = [];
+    for (const item of Array.isArray(entry.items) ? entry.items.slice(0, MAX_ITEMS) : []) {
+      if (!isObject(item)) continue;
+      const title = cleanText(item.title, MAX_TITLE_CHARS);
+      const itemSeconds = plainSeconds(item.seconds);
+      if (!title || itemSeconds === null || !isCount(item.visits)) continue;
+      items.push({ title, activityType: cleanText(item.activityType, 30), seconds: itemSeconds, visits: item.visits });
+    }
+    platforms.push({ platform, items, untitled: parseRemainder(entry.untitled), notListed: parseRemainder(entry.notListed) });
+  }
+  return platforms;
+}
+
+function parseSites(raw) {
+  if (!isObject(raw)) return null;
+  const sites = [];
+  for (const site of Array.isArray(raw.sites) ? raw.sites.slice(0, MAX_SITES) : []) {
+    if (!isObject(site)) continue;
+    const domain = cleanText(site.domain, MAX_DOMAIN_CHARS);
+    const siteSeconds = plainSeconds(site.seconds);
+    if (!domain || siteSeconds === null) continue;
+    sites.push({ domain, seconds: siteSeconds, quickVisit: site.quickVisit === true }); // the agent decides what is quick
+  }
+  const flagged = sites.filter((s) => s.quickVisit);
+  const rest = isObject(raw.notListed) ? raw.notListed : {};
+  return {
+    sites,
+    notListed: { sites: isCount(rest.sites) ? rest.sites : 0, seconds: plainSeconds(rest.seconds) ?? 0 },
+    quickVisitSites: isCount(raw.quickVisitSites) ? raw.quickVisitSites : flagged.length,
+    quickVisitSeconds: plainSeconds(raw.quickVisitSeconds) ?? flagged.reduce((sum, s) => sum + s.seconds, 0),
+  };
+}
+
+/** `{ links }`, `{ sites }`, both, or `{}`: only what is present and usable. Spread into the parsed answer. */
+function parseLists(raw) {
+  const links = parseLinks(raw.links);
+  const sites = parseSites(raw.sites);
+  return { ...(links ? { links } : {}), ...(sites ? { sites } : {}) };
+}
+
 export function parseToday(raw) {
   if (!isObject(raw) || !isText(raw.date)) throw bad();
   return {
@@ -108,6 +184,7 @@ export function parseToday(raw) {
       }
       return { platform: p.platform, seconds: seconds(p.totalSeconds), content };
     }),
+    ...parseLists(raw),
   };
 }
 
@@ -136,6 +213,7 @@ export function parseReport(raw) {
       if (!isObject(w) || !isCount(w.number) || !isText(w.firstDay) || !isText(w.lastDay)) throw bad();
       return { number: w.number, firstDay: w.firstDay, lastDay: w.lastDay, totalSeconds: seconds(w.totalSeconds) };
     }),
+    ...parseLists(raw),
   };
 }
 

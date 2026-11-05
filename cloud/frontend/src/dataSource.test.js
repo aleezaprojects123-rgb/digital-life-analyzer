@@ -158,6 +158,182 @@ describe("checking what came back", () => {
   });
 });
 
+// ---- the two optional lists: links (titles per platform) and sites ------------------------------------------------------------
+// TEST DATA: made-up titles and domains, in the shape of the agent's answer (names from Reports/ReportBreakdowns.cs).
+const rawLinks = () => [
+  { platform: "instagram", items: [{ title: "Funny Cat", activityType: "reel", seconds: 90, visits: 2 }], untitled: { seconds: 30, visits: 1 }, notListed: { items: 0, seconds: 0, visits: 0 } },
+  {
+    platform: "youtube",
+    items: [{ title: "Slow Cooking", activityType: "video", seconds: 600, visits: 1 }, { title: "Tiny Clip", activityType: "short_video", seconds: 20, visits: 3 }],
+    untitled: { seconds: 0, visits: 0 }, notListed: { items: 2, seconds: 50, visits: 3 },
+  },
+  { platform: "tiktok", items: [], untitled: { seconds: 0, visits: 0 }, notListed: { items: 0, seconds: 0, visits: 0 } },
+  { platform: "facebook", items: [], untitled: { seconds: 120, visits: 4 }, notListed: { items: 0, seconds: 0, visits: 0 } },
+];
+const rawSites = () => ({
+  sites: [{ domain: "docs.example.org", seconds: 900, quickVisit: false }, { domain: "quick.example.org", seconds: 120, quickVisit: true }],
+  notListed: { sites: 3, seconds: 45 },
+  quickVisitSites: 4,
+  quickVisitSeconds: 165,
+});
+const parsedLinks = () => [
+  { platform: "instagram", items: [{ title: "Funny Cat", activityType: "reel", seconds: 90, visits: 2 }], untitled: { items: 1, seconds: 30, visits: 1 }, notListed: { items: 0, seconds: 0, visits: 0 } },
+  {
+    platform: "youtube",
+    items: [{ title: "Slow Cooking", activityType: "video", seconds: 600, visits: 1 }, { title: "Tiny Clip", activityType: "short_video", seconds: 20, visits: 3 }],
+    untitled: { items: 0, seconds: 0, visits: 0 }, notListed: { items: 2, seconds: 50, visits: 3 },
+  },
+  { platform: "tiktok", items: [], untitled: { items: 0, seconds: 0, visits: 0 }, notListed: { items: 0, seconds: 0, visits: 0 } },
+  { platform: "facebook", items: [], untitled: { items: 4, seconds: 120, visits: 4 }, notListed: { items: 0, seconds: 0, visits: 0 } },
+];
+
+describe("links and sites: optional, and never trusted", () => {
+  it("an older agent's answer (no lists) parses exactly as before: the keys are not even there", () => {
+    expect(Object.keys(parseToday(rawToday()))).toEqual(["date", "totalSeconds", "otherSeconds", "platforms"]);
+    expect(Object.keys(parseReport(rawReport()))).toEqual(["kind", "firstDay", "lastDay", "status", "totalSeconds", "otherSeconds", "platforms", "content", "days", "weeks"]);
+  });
+
+  it("reads both lists from today's answer and from a report", () => {
+    const today = parseToday({ ...rawToday(), links: rawLinks(), sites: rawSites() });
+    const report = parseReport({ ...rawReport(), links: rawLinks(), sites: rawSites() });
+    for (const parsed of [today, report]) {
+      expect(parsed.links).toEqual(parsedLinks());
+      expect(parsed.sites).toEqual({
+        sites: [{ domain: "docs.example.org", seconds: 900, quickVisit: false }, { domain: "quick.example.org", seconds: 120, quickVisit: true }],
+        notListed: { sites: 3, seconds: 45 },
+        quickVisitSites: 4,
+        quickVisitSeconds: 165,
+      });
+    }
+  });
+
+  it("each list can be there without the other", () => {
+    expect(Object.keys(parseToday({ ...rawToday(), links: rawLinks() }))).toContain("links");
+    expect(Object.keys(parseToday({ ...rawToday(), links: rawLinks() }))).not.toContain("sites");
+    expect(Object.keys(parseReport({ ...rawReport(), sites: rawSites() }))).toContain("sites");
+    expect(Object.keys(parseReport({ ...rawReport(), sites: rawSites() }))).not.toContain("links");
+  });
+
+  it("the untitled count is the agent's `items` when it sends one, else its visits", () => {
+    const [a, b] = parseToday({
+      ...rawToday(),
+      links: [
+        { platform: "instagram", items: [], untitled: { items: 7, seconds: 1, visits: 2 }, notListed: {} },
+        { platform: "youtube", items: [], untitled: { seconds: 1, visits: 5 }, notListed: {} },
+      ],
+    }).links;
+    expect([a.untitled.items, b.untitled.items]).toEqual([7, 5]);
+  });
+
+  it.each([
+    ["links is text", { links: "x" }],
+    ["links is an object", { links: { platform: "instagram" } }],
+    ["links is null", { links: null }],
+    ["links is a number", { links: 3 }],
+    ["sites is a list", { sites: [] }],
+    ["sites is text", { sites: "x" }],
+    ["sites is null", { sites: null }],
+    ["both are nonsense", { links: 1, sites: true }],
+  ])("%s: it is left out and the rest still reads", (_name, extra) => {
+    const parsed = parseToday({ ...rawToday(), ...extra });
+    expect(Object.keys(parsed)).toEqual(["date", "totalSeconds", "otherSeconds", "platforms"]);
+  });
+
+  it("a bad entry is dropped on its own and never fails the answer", () => {
+    const parsed = parseToday({
+      ...rawToday(),
+      links: [
+        null, 5, "x", { platform: "" }, { platform: 7 },
+        {
+          platform: "Instagram",
+          items: [
+            null, "x", {},
+            { title: "", activityType: "reel", seconds: 1, visits: 1 },
+            { title: "   ", activityType: "reel", seconds: 1, visits: 1 },
+            { title: "no seconds", activityType: "reel", visits: 1 },
+            { title: "negative", activityType: "reel", seconds: -5, visits: 1 },
+            { title: "infinite", activityType: "reel", seconds: Infinity, visits: 1 },
+            { title: "text seconds", activityType: "reel", seconds: "5", visits: 1 },
+            { title: "half visit", activityType: "reel", seconds: 5, visits: 1.5 },
+            { title: "negative visit", activityType: "reel", seconds: 5, visits: -1 },
+            { title: "Good One", activityType: "reel", seconds: 5, visits: 1 },
+          ],
+          untitled: "x", notListed: [],
+        },
+        { platform: "instagram", items: [{ title: "Second Instagram entry", activityType: "reel", seconds: 1, visits: 1 }] },
+      ],
+      sites: {
+        sites: [null, 4, {}, { domain: "", seconds: 5 }, { domain: "a.example.org" }, { domain: "b.example.org", seconds: -1 }, { domain: "good.example.org", seconds: 5, quickVisit: true }],
+        notListed: "x", quickVisitSites: -2, quickVisitSeconds: "x",
+      },
+    });
+    expect(parsed.links).toHaveLength(1);
+    expect(parsed.links[0].platform).toBe("instagram");
+    expect(parsed.links[0].items.map((i) => i.title)).toEqual(["Good One"]);
+    expect(parsed.links[0].untitled).toEqual({ items: 0, seconds: 0, visits: 0 });
+    expect(parsed.links[0].notListed).toEqual({ items: 0, seconds: 0, visits: 0 });
+    expect(parsed.sites.sites).toEqual([{ domain: "good.example.org", seconds: 5, quickVisit: true }]);
+    expect(parsed.sites.notListed).toEqual({ sites: 0, seconds: 0 });
+    expect(parsed.sites.quickVisitSites).toBe(1); // not a usable number: counted from the flags the agent set
+    expect(parsed.sites.quickVisitSeconds).toBe(5);
+  });
+
+  it("only a real `true` makes a site a quick visit, and the threshold is never worked out here", () => {
+    const { sites } = parseToday({
+      ...rawToday(),
+      sites: { sites: [
+        { domain: "a.example.org", seconds: 1, quickVisit: "true" }, { domain: "b.example.org", seconds: 1, quickVisit: 1 },
+        { domain: "c.example.org", seconds: 1, quickVisit: true }, { domain: "d.example.org", seconds: 100000, quickVisit: true },
+        { domain: "e.example.org", seconds: 1, quickVisit: false }, { domain: "f.example.org", seconds: 1 },
+      ] },
+    });
+    expect(sites.sites.map((s) => [s.domain, s.quickVisit])).toEqual([
+      ["a.example.org", false], ["b.example.org", false], ["c.example.org", true], ["d.example.org", true], ["e.example.org", false], ["f.example.org", false],
+    ]);
+  });
+
+  it("text is made plain: control characters, direction overrides and zero-width characters become spaces, then it is cut", () => {
+    const { links, sites } = parseToday({
+      ...rawToday(),
+      links: [{ platform: "youtube", items: [
+        { title: "A\u0000B‮txet​x\r\n\tC", activityType: "video", seconds: 1, visits: 1 },
+        { title: "x".repeat(500), activityType: "video", seconds: 1, visits: 1 },
+        { title: `${"y".repeat(199)}\u{1F600}\u{1F600}`, activityType: "video", seconds: 1, visits: 1 },
+      ] }],
+      sites: { sites: [{ domain: `${"z".repeat(300)}.example.org`, seconds: 1 }] },
+    });
+    const titles = links[0].items.map((i) => i.title);
+    expect(titles[0]).toBe("A B txet x C");
+    expect(titles[1]).toBe("x".repeat(200));
+    expect([...titles[2]]).toHaveLength(200);
+    expect(titles[2].endsWith("\u{1F600}")).toBe(true); // an emoji is cut whole, never in half
+    expect([...sites.sites[0].domain]).toHaveLength(120);
+  });
+
+  it("markup in a title is kept as the same text: it is only ever shown as text, never changed into something else", () => {
+    const { links } = parseToday({ ...rawToday(), links: [{ platform: "youtube", items: [{ title: "<script>alert(1)</script><img src=x onerror=alert(1)>", activityType: "video", seconds: 1, visits: 1 }] }] });
+    expect(links[0].items[0].title).toBe("<script>alert(1)</script><img src=x onerror=alert(1)>");
+  });
+
+  it("the numbers of the lists are bounded: 50 items per platform, 300 sites", () => {
+    const items = Array.from({ length: 100 }, (_, i) => ({ title: `T${i}`, activityType: "video", seconds: 1, visits: 1 }));
+    const many = Array.from({ length: 500 }, (_, i) => ({ domain: `s${i}.example.org`, seconds: 1 }));
+    const parsed = parseToday({ ...rawToday(), links: [{ platform: "youtube", items }], sites: { sites: many } });
+    expect(parsed.links[0].items).toHaveLength(50);
+    expect(parsed.sites.sites).toHaveLength(300);
+  });
+
+  it("a read returns the lists, and an answer with garbage lists is still an ordinary answer", async () => {
+    stubFetch({ status: 200, body: { ...rawToday(), links: rawLinks(), sites: rawSites() } });
+    expect((await fetchToday()).links).toEqual(parsedLinks());
+    stubFetch({ status: 200, body: { ...rawReport(), links: { nonsense: true }, sites: [1, 2, 3] } });
+    const report = await fetchReport("weekly", "current");
+    expect(report.totalSeconds).toBe(100);
+    expect(report).not.toHaveProperty("links");
+    expect(report).not.toHaveProperty("sites");
+  });
+});
+
 // ---- served by the agent: the access token in the page ---------------------------------------------------------------------
 // TEST DATA: made-up tokens with the shape of the agent's (43 characters of A-Z a-z 0-9 _ -). They belong to nothing.
 const TOKEN = "T0kenT0kenT0kenT0kenT0kenT0kenT0kenT0kenT0k";

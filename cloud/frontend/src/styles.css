@@ -92,6 +92,28 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
 .platform-name { min-width: 0; overflow-wrap: anywhere; }
 .platform-time { font-size: 22px; letter-spacing: -0.04em; font-weight: 750; margin: 15px 0 2px; }
 .platform-count { color: var(--muted); font-size: 12px; }
+/* Top videos / links under a platform card, and the Sites section. Every title and domain is untrusted text: it is cut by CSS
+   (two lines for a title, one for a domain), its full text is in the tooltip, and it can never grow a card sideways. */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.summary-grid, .platforms-week { align-items: start; } /* opening one card does not stretch the others */
+.titles { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.titles-toggle { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; color: var(--accent); font-size: 12px; font-weight: 700; padding: 4px 0; text-align: left; }
+.titles-caret { width: 10px; flex-shrink: 0; }
+.titles-body { margin-top: 6px; }
+.titles-body[hidden] { display: none; }
+.titles-empty { margin: 4px 0; color: var(--muted); font-size: 12px; }
+.titles-more { margin: 8px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.title-list, .site-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.title-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; font-weight: 650; }
+.title-meta { display: block; margin-top: 1px; color: var(--muted); font-size: 11.5px; }
+.sites-card { margin-top: 16px; }
+.sites-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.sites-grid h3 { font-size: 14px; margin: 0 0 10px; }
+.quick-total { margin: 0 0 10px; font-size: 12px; font-weight: 700; color: var(--accent); }
+.site-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.site-domain { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-time { flex-shrink: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sites-privacy { margin: 16px 0 0; }
 .highlight { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 14px; padding: 15px 18px; margin: 0 0 18px; font-weight: 700; }
 .spark { color: var(--accent); font-size: 19px; }
 
@@ -157,6 +179,7 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
   .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .total-card { grid-column: span 1; }
   .lower-grid { grid-template-columns: 1fr; }
+  .sites-grid { grid-template-columns: 1fr; }
   .platforms-week { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .topbar { flex-wrap: wrap; gap: 12px; }
   .privacy { margin-left: auto; }
