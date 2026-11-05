@@ -6,10 +6,11 @@ namespace Dla.Agent.Storage;
 /// <summary>
 /// One stored event as the timeline sees it. It is a read-only view: the original record stays in the database untouched, and
 /// <see cref="Raw"/> is the exact JSON the store returned for it. Time is on the half-open interval [Start, End).
+/// <see cref="Title"/> is the stored tab title (null when the extension kept none); only the reports' item lists read it.
 /// </summary>
 public sealed record TimelineEntry(
     string Id, long StartMs, long EndMs, string? SessionId, string? Platform, string? ActivityType, int ContentCount,
-    string? Domain, string Raw)
+    string? Domain, string Raw, string? Title = null)
 {
     public DateTimeOffset Start => DateTimeOffset.FromUnixTimeMilliseconds(StartMs);
     public DateTimeOffset End => DateTimeOffset.FromUnixTimeMilliseconds(EndMs);
@@ -128,7 +129,7 @@ public sealed class UnifiedTimeline
 
             var count = r.TryGetProperty("content_count", out var cc) && cc.ValueKind == JsonValueKind.Number && cc.TryGetInt32(out var n) ? n : 0;
             entry = new TimelineEntry(id, start.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds(), S("session_id"), S("platform"),
-                S("activity_type"), count, S("domain"), line);
+                S("activity_type"), count, S("domain"), line, S("title"));
             return true;
         }
         catch (JsonException)

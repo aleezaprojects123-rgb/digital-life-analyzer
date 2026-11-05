@@ -203,10 +203,25 @@ public class ReportServiceTests
     public void The_response_has_report_data_only_no_event_rows_urls_or_session_ids()
     {
         using var f = new Fixture(T(2026, 10, 29, 12));
-        f.Store.Append([Ev("secret-event-id", T(2026, 10, 27, 9), 600, "youtube", "video", 1, url: "https://www.youtube.com/watch")]);
-        var text = Get("/reports/weekly/current", f.Service).Json!;
-        foreach (var banned in new[] { "secret-event-id", "youtube.com", "https://", "S1", "sessionId", "session_id", "url", "title", "source", "\"id\"", "extension", "app", "idle", "presence" })
-            Assert.DoesNotContain(banned, text, StringComparison.OrdinalIgnoreCase);
+        f.Store.Append([Ev("secret-event-id", T(2026, 10, 27, 9), 600, "youtube", "video", 1, url: "https://www.youtube.com/watch", title: "Cat Compilation Alpha"),
+                        Ev("other-event-id", T(2026, 10, 27, 10), 60, domain: "news.example.org")]);
+        foreach (var path in new[] { "/reports/weekly/current", "/reports/monthly/current" })
+        {
+            var text = Get(path, f.Service).Json!;
+
+            // Anywhere in the JSON: no address, event id, session, idle or presence.
+            foreach (var banned in new[] { "url", "http", "secret-event-id", "other-event-id", "session", "S1", "idle", "presence" })
+                Assert.DoesNotContain(banned, text, StringComparison.OrdinalIgnoreCase);
+            // Outside "links" and "sites" the JSON is exactly as private as before this feature.
+            var rest = ReportPrivacy.Without(text, "links", "sites");
+            foreach (var banned in new[] { "secret-event-id", "other-event-id", "youtube.com", "https://", "S1", "sessionId", "session_id", "url", "title", "domain", "source", "\"id\"", "extension", "app", "idle", "presence",
+                         "Cat Compilation Alpha", "news.example.org", "example.com" })
+                Assert.DoesNotContain(banned, rest, StringComparison.OrdinalIgnoreCase);
+            // Titles and domains appear, and only inside links and sites.
+            var root = JsonDocument.Parse(text).RootElement;
+            Assert.Contains("Cat Compilation Alpha", root.GetProperty("links").GetRawText());
+            Assert.Contains("news.example.org", root.GetProperty("sites").GetRawText());
+        }
     }
 
     [Fact]

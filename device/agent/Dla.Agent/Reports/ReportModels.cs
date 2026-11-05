@@ -31,6 +31,8 @@ public sealed record WeeklyReportEntry(int Number, DateOnly FirstDay, DateOnly L
 /// <see cref="FirstDay"/> to <see cref="LastDay"/> inclusive, one entry in <see cref="Days"/> for every one of them (days without activity are 0).
 /// A weekly report's graph is <see cref="Days"/>; a monthly report's graph is <see cref="Weeks"/> (empty in a weekly report).
 /// Platforms outside the four listed are in <see cref="OtherPlatformsSeconds"/>, so Platforms plus Other add up to <see cref="TotalSeconds"/>.
+/// <see cref="Links"/> (the top items of each of the four platforms, by tab title) and <see cref="Sites"/> (the other sites, by domain) are
+/// breakdowns of that same time. They are the ONLY parts of a report that hold a title or a domain; no id, address or session is ever in it.
 /// </summary>
 public sealed record ActivityReport(
     ReportKind Kind,
@@ -43,7 +45,9 @@ public sealed record ActivityReport(
     IReadOnlyList<ContentStat> Content,
     IReadOnlyList<DailyReportEntry> Days,
     ReportStatus Status,
-    IReadOnlyList<WeeklyReportEntry> Weeks)
+    IReadOnlyList<WeeklyReportEntry> Weeks,
+    IReadOnlyList<PlatformLinks> Links,
+    SiteList Sites)
 {
     public PlatformTotal PlatformTotal(string platform) =>
         Platforms.First(p => string.Equals(p.Platform, platform, StringComparison.OrdinalIgnoreCase));

@@ -31,6 +31,18 @@ public sealed class ReportGenerator
         ("facebook", "reel"),
     ];
 
+    /// <summary>How many items each platform lists. The rest are summed in that platform's NotListed.</summary>
+    public const int MaxItemsPerPlatform = 10;
+
+    /// <summary>How many sites the site list holds. The rest are summed in NotListed.</summary>
+    public const int MaxSites = 100;
+
+    /// <summary>A site whose total time in the report's period is below this many seconds is a quick visit (5 minutes).</summary>
+    public const int QuickVisitSeconds = 300;
+
+    /// <summary>Platforms whose items are never listed: the extension keeps no title there, so everything goes to Untitled.</summary>
+    private static readonly IReadOnlySet<string> NoItemPlatforms = new HashSet<string>(StringComparer.Ordinal) { "facebook" };
+
     private readonly SqliteEventStore? _store;
     private readonly TimeZoneInfo _zone;
     private readonly Func<DateTimeOffset> _clock;
@@ -88,7 +100,9 @@ public sealed class ReportGenerator
 
         var platformSeconds = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         var contentSeconds = new Dictionary<(string, string), double>();
-        double total = 0;
+        var itemSeconds = new Dictionary<(string Platform, string ActivityType, string Title), double>();   // Title "" = untitled
+        var siteSeconds = new Dictionary<string, double>(StringComparer.Ordinal);
+        double noDomainSeconds = 0, total = 0;
 
         foreach (var segment in timeline.Segments)
         {
@@ -98,9 +112,34 @@ public sealed class ReportGenerator
             var platform = (primary.Platform ?? "").ToLowerInvariant();
             total += seconds;
             platformSeconds[platform] = platformSeconds.GetValueOrDefault(platform) + seconds;
+
+            // Sites: only the time that is NOT one of the four platforms, so the platform cards and the sites add up to the total.
+            if (!Platforms.Contains(platform))
+            {
+                var domain = (primary.Domain ?? "").Trim().ToLowerInvariant();
+                if (domain.Length == 0) noDomainSeconds += seconds;
+                else siteSeconds[domain] = siteSeconds.GetValueOrDefault(domain) + seconds;
+            }
+
             if (!IsActualContent(primary)) continue;
             var key = (platform, primary.ActivityType ?? "");
             contentSeconds[key] = contentSeconds.GetValueOrDefault(key) + seconds;
+            if (IsContentKind(platform, key.Item2))
+            {
+                var itemKey = (platform, key.Item2, ItemTitle(platform, primary.Title));
+                itemSeconds[itemKey] = itemSeconds.GetValueOrDefault(itemKey) + seconds;
+            }
+        }
+
+        // Visits use the report's own counting rule (events that START inside the period, summed content_count), so they add up to Content counts.
+        var itemVisits = new Dictionary<(string Platform, string ActivityType, string Title), int>();
+        foreach (var e in timeline.Entries)
+        {
+            if (e.StartMs < from || e.StartMs >= to || e.ContentCount <= 0) continue;
+            var platform = (e.Platform ?? "").ToLowerInvariant();
+            if (!IsContentKind(platform, e.ActivityType ?? "")) continue;
+            var itemKey = (platform, e.ActivityType!, ItemTitle(platform, e.Title));
+            itemVisits[itemKey] = itemVisits.GetValueOrDefault(itemKey) + e.ContentCount;
         }
 
         var platforms = Platforms.Select(p => new PlatformTotal(p, platformSeconds.GetValueOrDefault(p))).ToList();
@@ -124,7 +163,51 @@ public sealed class ReportGenerator
         }).ToList();
 
         return new ActivityReport(period.Kind, period.FirstDay, period.LastDay, period.Zone.Id, total, platforms,
-            total - platforms.Sum(p => p.Seconds), content, days, period.StatusOn(today ?? LocalDate(DateTimeOffset.UtcNow, period.Zone)), weeks);
+            total - platforms.Sum(p => p.Seconds), content, days, period.StatusOn(today ?? LocalDate(DateTimeOffset.UtcNow, period.Zone)), weeks,
+            BuildLinks(itemSeconds, itemVisits), BuildSites(siteSeconds, noDomainSeconds));
+    }
+
+    // ---- the item lists and the site list --------------------------------------------------------------------------------------------
+
+    private static bool IsContentKind(string platform, string activityType) =>
+        ContentKinds.Any(k => k.Platform == platform && k.ActivityType == activityType);
+
+    /// <summary>The cleaned title an item is grouped by; "" (untitled) for every title on a platform that has no item list.</summary>
+    private static string ItemTitle(string platform, string? title) => NoItemPlatforms.Contains(platform) ? "" : LinkTitles.Clean(title, platform);
+
+    /// <summary>
+    /// The four platforms in their fixed order, each with its top items. Seconds come from the segments (union of events, cut at the period
+    /// edges), visits from content_count, as for Content; both are grouped by (kind, title), so the lists add up to the Content numbers.
+    /// </summary>
+    private static List<PlatformLinks> BuildLinks(
+        Dictionary<(string Platform, string ActivityType, string Title), double> seconds,
+        Dictionary<(string Platform, string ActivityType, string Title), int> visits)
+    {
+        var keys = seconds.Keys.Concat(visits.Keys).Distinct().ToList();
+        return Platforms.Select(platform =>
+        {
+            var items = keys.Where(k => k.Platform == platform && k.Title.Length > 0)
+                .Select(k => new LinkItem(k.Title, k.ActivityType, seconds.GetValueOrDefault(k), visits.GetValueOrDefault(k)))
+                .OrderByDescending(i => i.Seconds).ThenByDescending(i => i.Visits)
+                .ThenBy(i => i.Title, StringComparer.Ordinal).ThenBy(i => i.ActivityType, StringComparer.Ordinal)
+                .ToList();
+            var untitled = keys.Where(k => k.Platform == platform && k.Title.Length == 0).ToList();
+
+            return new PlatformLinks(platform, items.Take(MaxItemsPerPlatform).ToList(),
+                new UntitledLinks(untitled.Sum(k => seconds.GetValueOrDefault(k)), untitled.Sum(k => visits.GetValueOrDefault(k))),
+                new LinkRemainder(Math.Max(0, items.Count - MaxItemsPerPlatform),
+                    items.Skip(MaxItemsPerPlatform).Sum(i => i.Seconds), items.Skip(MaxItemsPerPlatform).Sum(i => i.Visits)));
+        }).ToList();
+    }
+
+    private static SiteList BuildSites(Dictionary<string, double> seconds, double noDomainSeconds)
+    {
+        var all = seconds.Select(s => new SiteTime(s.Key, s.Value, s.Value < QuickVisitSeconds))
+            .OrderByDescending(s => s.Seconds).ThenBy(s => s.Domain, StringComparer.Ordinal).ToList();
+        var left = all.Skip(MaxSites).ToList();
+        var quick = all.Where(s => s.QuickVisit).ToList();
+        return new SiteList(all.Take(MaxSites).ToList(), new SiteRemainder(left.Count, left.Sum(s => s.Seconds) + noDomainSeconds),
+            quick.Count, quick.Sum(s => s.Seconds));
     }
 
     /// <summary>

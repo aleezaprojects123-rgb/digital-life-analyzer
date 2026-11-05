@@ -196,11 +196,11 @@ public class DashboardTests
     [Fact]
     public void The_json_has_the_dashboard_shape_and_none_of_the_private_event_fields()
     {
-        var d = Dash(Ev("secret-event-id", At(9), 600, "youtube", "video", 1, url: "https://www.youtube.com/watch"),
-                     Ev("fb", At(9, 20), 100, "facebook", "reel", 1), Ev("other", At(10), 25));
+        var d = Dash(Ev("secret-event-id", At(9), 600, "youtube", "video", 1, url: "https://www.youtube.com/watch", title: "Cat Compilation Alpha"),
+                     Ev("fb", At(9, 20), 100, "facebook", "reel", 1), Ev("other", At(10), 25, domain: "news.example.org"));
         var text = ReportJson.Serialize(d);
         var root = JsonDocument.Parse(text).RootElement;
-        Assert.Equal(["date", "totalSeconds", "platforms", "otherPlatformsSeconds"], root.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal(["date", "totalSeconds", "platforms", "otherPlatformsSeconds", "links", "sites"], root.EnumerateObject().Select(p => p.Name).ToArray());
         Assert.Equal("2026-10-31", root.GetProperty("date").GetString());
         Assert.Equal(725, root.GetProperty("totalSeconds").GetDouble());
         Assert.Equal(25, root.GetProperty("otherPlatformsSeconds").GetDouble());
@@ -210,8 +210,20 @@ public class DashboardTests
         Assert.Equal(1, platforms[1].GetProperty("content").GetProperty("videos").GetInt32());
         Assert.Equal(0, platforms[1].GetProperty("content").GetProperty("shorts").GetInt32());
         Assert.Equal(1, platforms[3].GetProperty("content").GetProperty("reels").GetInt32());
-        foreach (var banned in new[] { "secret-event-id", "youtube.com", "http", "url", "title", "session", "source", "extension", "\"id\"", "app", "idle", "presence", "duration", "start", "end", "activity", "extra", "S1" })
+
+        // Anywhere in the JSON: no address, event id, session, idle or presence.
+        foreach (var banned in new[] { "url", "http", "secret-event-id", "session", "S1", "idle", "presence" })
             Assert.DoesNotContain(banned, text, StringComparison.OrdinalIgnoreCase);
+        // Outside "links" and "sites" the JSON is exactly as private as before this feature: no title, no domain, no event field.
+        var rest = ReportPrivacy.Without(text, "links", "sites");
+        foreach (var banned in new[] { "secret-event-id", "youtube.com", "http", "url", "title", "domain", "session", "source", "extension", "\"id\"", "app", "idle", "presence", "duration", "start", "end", "activity", "extra", "S1",
+                     "Cat Compilation Alpha", "news.example.org", "example.com" })
+            Assert.DoesNotContain(banned, rest, StringComparison.OrdinalIgnoreCase);
+        // Titles and domains DO appear, and only inside links and sites.
+        Assert.Contains("Cat Compilation Alpha", root.GetProperty("links").GetRawText());
+        Assert.Contains("news.example.org", root.GetProperty("sites").GetRawText());
+        Assert.DoesNotContain("Cat Compilation Alpha", root.GetProperty("sites").GetRawText());
+        Assert.DoesNotContain("news.example.org", root.GetProperty("links").GetRawText());
     }
 
     // ---- the route -------------------------------------------------------------------------------------------------------------------------

@@ -26,14 +26,15 @@ public class ReportTests
         _ => "https://example.com/x",
     };
 
-    internal static string Ev(string id, DateTimeOffset start, int seconds, string platform = "unknown", string activity = "webpage", int count = 0, string? url = null)
+    internal static string Ev(string id, DateTimeOffset start, int seconds, string platform = "unknown", string activity = "webpage", int count = 0, string? url = null,
+        string? title = null, string domain = "example.com")
     {
         var end = start.AddSeconds(seconds);
         return new JsonObject
         {
             ["schema_version"] = "1", ["id"] = id, ["start"] = start.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), ["end"] = end.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
-            ["duration_seconds"] = seconds, ["source"] = "extension", ["platform"] = platform, ["domain"] = "example.com", ["url"] = url ?? DefaultUrl(platform, activity),
-            ["title"] = null, ["activity_type"] = activity, ["content_count"] = count, ["session_id"] = "S1", ["category"] = null, ["confidence"] = null,
+            ["duration_seconds"] = seconds, ["source"] = "extension", ["platform"] = platform, ["domain"] = domain, ["url"] = url ?? DefaultUrl(platform, activity),
+            ["title"] = title, ["activity_type"] = activity, ["content_count"] = count, ["session_id"] = "S1", ["category"] = null, ["confidence"] = null,
             ["uncertain"] = false, ["label_source"] = null,
         }.ToJsonString();
     }
@@ -430,6 +431,10 @@ public class ReportTests
             string.Join("|", r.Kind, r.FirstDay, r.LastDay, r.TotalSeconds, r.OtherPlatformsSeconds,
                 string.Join(",", r.Platforms.Select(p => $"{p.Platform}:{p.Seconds}")),
                 string.Join(",", r.Content.Select(c => $"{c.Platform}/{c.ActivityType}:{c.Count}:{c.WatchSeconds}")),
-                string.Join(",", r.Days.Select(d => $"{d.Date}:{d.TotalSeconds}")));
+                string.Join(",", r.Days.Select(d => $"{d.Date}:{d.TotalSeconds}")),
+                string.Join(",", r.Links.Select(l => $"{l.Platform}[{string.Join(";", l.Items.Select(i => $"{i.Title}/{i.ActivityType}:{i.Seconds}:{i.Visits}"))}]" +
+                    $"{l.Untitled.Seconds}:{l.Untitled.Visits}+{l.NotListed.Items}:{l.NotListed.Seconds}:{l.NotListed.Visits}")),
+                string.Join(",", r.Sites.Sites.Select(s => $"{s.Domain}:{s.Seconds}:{s.QuickVisit}")),
+                $"{r.Sites.NotListed.Sites}:{r.Sites.NotListed.Seconds}:{r.Sites.QuickVisitSites}:{r.Sites.QuickVisitSeconds}");
     }
 }

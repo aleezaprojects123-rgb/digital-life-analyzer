@@ -6,9 +6,11 @@ public sealed record DashboardPlatform(string Platform, double TotalSeconds, IRe
 /// <summary>
 /// What the daily dashboard shows for one local calendar day. It is cut out of a one-day <see cref="ActivityReport"/>, so it uses exactly the
 /// report rules (overlapping events counted once, content counted by content_count, landing pages not counted as content) and holds no event
-/// data. Content keys: instagram reels; youtube shorts and videos; tiktok videos; facebook reels.
+/// data except the two breakdowns: <see cref="Links"/> (video titles per platform) and <see cref="Sites"/> (the other sites), which are the same
+/// as the report's. Content keys: instagram reels; youtube shorts and videos; tiktok videos; facebook reels.
 /// </summary>
-public sealed record DashboardToday(DateOnly Date, double TotalSeconds, IReadOnlyList<DashboardPlatform> Platforms, double OtherPlatformsSeconds)
+public sealed record DashboardToday(DateOnly Date, double TotalSeconds, IReadOnlyList<DashboardPlatform> Platforms, double OtherPlatformsSeconds,
+    IReadOnlyList<PlatformLinks> Links, SiteList Sites)
 {
     public DashboardPlatform Platform(string name) => Platforms.First(p => string.Equals(p.Platform, name, StringComparison.OrdinalIgnoreCase));
 
@@ -26,6 +28,6 @@ public sealed record DashboardToday(DateOnly Date, double TotalSeconds, IReadOnl
         };
 
         var platforms = day.Platforms.Select(p => new DashboardPlatform(p.Platform, p.Seconds, content[p.Platform])).ToList();
-        return new DashboardToday(day.FirstDay, day.TotalSeconds, platforms, day.OtherPlatformsSeconds);
+        return new DashboardToday(day.FirstDay, day.TotalSeconds, platforms, day.OtherPlatformsSeconds, day.Links, day.Sites);
     }
 }
