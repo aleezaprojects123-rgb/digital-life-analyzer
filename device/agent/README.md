@@ -40,7 +40,7 @@ If the agent itself crashes or is ended, nothing restarts it until the next sign
 
 ## What the program collects
 
-**Nothing by itself.** The Chrome/Edge extension is the ONLY activity collector. The program only receives the extension's finished browser periods on `127.0.0.1`, checks them, stamps the recording session id, optionally adds the title/artist the Windows media controls show for a browser tab that was playing, and saves them to SQLite. There is no desktop tracker: no foreground-application tracking, no program names, no Python process, and no idle or presence measurement. Pausing from the tray, or withdrawing consent, makes the status link tell the extension to stop recording.
+**Nothing by itself.** The Chrome/Edge extension is the ONLY activity collector. The program only receives the extension's finished browser periods on `127.0.0.1`, checks them, stamps the recording session id, optionally adds the title/artist the Windows media controls show for a browser tab that was playing, and saves them to SQLite. From those stored periods it calculates the reports on request; the reports hold page titles and site names (see "Reports and their two lists"), and stay on this PC. There is no desktop tracker: no foreground-application tracking, no program names, no Python process, and no idle or presence measurement. Pausing from the tray, or withdrawing consent, makes the status link tell the extension to stop recording.
 
 ## One icon
 
@@ -56,7 +56,7 @@ The agent is built so that a Windows user sees **exactly one** tray icon while i
 
 ## Local status endpoint (status only)
 
-After consent, `AgentHost` starts a tiny local web endpoint so the browser extension can ask one question: "may I record right now?". **It is status only. No events, no page data, nothing about what you did is sent or received.**
+After consent, `AgentHost` starts a tiny local web endpoint so the browser extension can ask one question: "may I record right now?". **The `/status` route itself is status only: it carries nothing about what you did.** (The same link also receives the extension's finished periods at `POST /events`, gives the reports to the dashboard and the extension, and serves the dashboard files. Those parts are described below; reports now hold page titles and site names.)
 
 ```
 GET http://127.0.0.1:49721/status
@@ -65,7 +65,7 @@ GET http://127.0.0.1:49721/status
 
 - **Never before consent.** Nothing listens until the consent gate says yes (it is created by `AgentHost`, not at start-up). Quit closes the port.
 - **This PC only.** It binds to `127.0.0.1` (a plain loopback socket), so other computers cannot reach it.
-- **One endpoint.** Any other path or method, a wrong `Host` header, a malformed or repeated header, or an oversized request gets `403` (or a hang-up).
+- **Fixed routes only** (`/status`, `POST /events`, the five report routes, and the dashboard files). Any other path or method, a wrong `Host` header, a malformed or repeated header, or an oversized request gets `403` (or a hang-up).
 - **Origin allowlist.** Only a request whose `Origin` is exactly `chrome-extension://<id>` (Chrome and Edge) or `moz-extension://<uuid>` **and** whose ID is in the allowlist gets `200`. Web pages (`https://...`, `http://localhost`, `null`) and requests with no Origin get `403`. CORS headers (`Access-Control-Allow-Origin`) are sent **only** to an allowed origin, and only echo that origin.
 - **Extensions that send no Origin.** Tested in Edge: a `GET` from an extension that has the host permission carries **no `Origin` header** (the browser treats it like a same-origin request). Such a request is answered with `200` only if it has **no Origin** and an `X-DLA-Extension-Id` header whose value is an allowlisted ID, and the answer has no CORS header. A request that has an Origin is judged by the Origin alone (a good ID header does not rescue a bad Origin). A web page cannot send a custom header without a CORS preflight, and the preflight (`OPTIONS`) gets `403`. Like the Origin, the ID header is self-declared, so it keeps web pages out but not a program on this PC.
 - **`consented` is `false` while tracking is paused** (tray: Tracking OFF), and also without consent, so an extension that follows it stays silent. `trackingEnabled` is never `true` without consent. `consentVersion` is `0` without consent.
@@ -84,6 +84,24 @@ GET http://127.0.0.1:49721/status
 
 **Developer only: find your unpacked extension's ID** at `chrome://extensions` or `edge://extensions` (turn on Developer mode; the ID is under the extension name). An unpacked extension's ID depends on its folder path on that PC, so each developer adds their own. Production builds ship with an empty list; real store IDs are added later, once they exist. Do not commit real IDs or your `agent-link.json`.
 
+### Reports and their two lists
+
+`GET /reports/weekly/current`, `weekly/previous`, `monthly/current`, `monthly/previous` and `GET /dashboard/today` (today only; the UI token only, not the extension) are calculated from the stored events each time they are asked for (`Reports/ReportGenerator.cs`); nothing is stored. They need consent and tracking ON, else `403`. Besides the totals, every one of them has two lists, added after the older fields, so the older fields are unchanged:
+
+- **`links`: the top items of each of the four platforms, by tab title.** Always four entries, in the order instagram, youtube, tiktok, facebook, even when empty (the platform cards stay). Each entry: `platform`, `items` (`title`, `activityType`, `seconds`, `visits`), `untitled` (`seconds`, `visits`) and `notListed` (`items`, `seconds`, `visits`).
+- **`sites`: the other sites, by domain.** `sites` (`domain`, `seconds`, `quickVisit`), `notListed` (`sites`, `seconds`), `quickVisitSites` and `quickVisitSeconds`.
+
+What they hold and how they are worked out:
+
+- **Items.** The same platform, content kind (Reel, Short, video) and cleaned title is one item. `seconds` is the watching time in the report's period, taken from the same non-overlapping time as the rest of the report (a moment counts once, landing pages are not content, an event across midnight or a month end is cut there). `visits` is the **sum of `content_count`** of the events that **start** in the period, so it agrees with the report's content counts. **Top 10 per platform**; the rest are summed in `notListed`. Per platform, listed items + `untitled` + `notListed` = that platform's content seconds and counts.
+- **Title cleaning.** Spaces are collapsed, a leading notification counter such as `(3) ` is removed (it changes between visits to the same video), a title that is only the platform's own name (a page that has not loaded its video yet) counts as untitled, and a title is cut to 120 characters (never in the middle of an emoji). Letter case is kept. A missing, blank, masked or generic title is **untitled**: its time and visits are in `untitled`, never shown as an item.
+- **Facebook has no titles.** The extension keeps no title on Facebook, and this report never lists Facebook items: all of it is in `untitled`.
+- **Sites exclude the four platforms.** `sites` is built only from time on pages whose platform is **not** instagram, youtube, tiktok or facebook, grouped by domain (lower case). So **listed sites + `notListed` = `otherPlatformsSeconds`** exactly (`notListed` also holds time on pages with no domain), and the four platform cards plus the sites add up to the total. **At most 100 sites** are listed, biggest first; the rest are summed in `notListed`.
+- **Quick visit = strictly under 300 seconds** (5 minutes) of a site's **total time in the report's period** (a week's report judges the week, a month's the month, today's dashboard today; 300 exactly is not quick). `quickVisitSites` and `quickVisitSeconds` cover every site, also the ones cut off by the 100-site limit.
+- **Size.** Estimated (not measured on real data): about 8 to 12 KB more per report in normal use, up to about 40 KB in the worst case, because the default JSON writer escapes non-ASCII titles.
+
+**Privacy: reports are no longer only numbers.** They now hold **page titles** (video titles of the four platforms) and **site names** (domains). They never hold an event id, an address (URL), a session id or the text of a page. They go **only over the loopback link** (`127.0.0.1`) to the dashboard and the allowlisted extension, and are **never sent to the cloud**: nothing in the agent builds a cloud summary, and the summary format (`contracts/summary-format.md`) has no field for a title. Titles are only as private as the extension made them: it keeps no title for a masked address, on webmail and chat sites, or on Facebook.
+
 ### The dashboard files on the local link
 
 The same link also gives out the dashboard's own files, and only these requests (`Dashboard/StaticFiles.cs`, called from `Link/LocalStatusLink.cs`):
@@ -97,15 +115,19 @@ The same link also gives out the dashboard's own files, and only these requests 
 
 **Known limits (read these):**
 
-- **Other Windows users on the same PC can fetch the page.** The link is bound to `127.0.0.1`, so other computers cannot reach it, but any other Windows user or program on this PC can open `http://127.0.0.1:49721/`, read the token in the page, and then ask for the reports. Before the dashboard files existed, the token lived only in `ui-access.token` in your own profile folder; now it is also reachable over the loopback port without any file access. It is accepted for now and is a limit of this design. Browser extensions that may read pages on `127.0.0.1` can read the tag too.
+- **Other Windows users on the same PC can fetch the page.** The link is bound to `127.0.0.1`, so other computers cannot reach it, but any other Windows user or program on this PC can open `http://127.0.0.1:49721/`, read the token in the page, and then ask for the reports. **Those reports now include the video titles and the list of sites you visited, not only aggregate numbers**, so another Windows user on the same PC could read what you watched and which sites you used. Before the dashboard files existed, the token lived only in `ui-access.token` in your own profile folder; now it is also reachable over the loopback port without any file access. It is accepted for now and is a limit of this design. Browser extensions that may read pages on `127.0.0.1` can read the tag too.
 - **At most 8 connections at once** (the limit the link already had). A browser may keep spare connections open that send nothing; each holds a slot until it closes or the 3 second request timeout ends it, and a ninth connection is dropped. A test records this behaviour; it is not changed.
 - **A running page does not follow an agent restart:** the token changes at every start, so a dashboard tab that stays open across a restart shows its reports as refused until the tab is reloaded.
+- **Title lag after a tab switch.** The title is the browser's tab title, which can still show the previous video for a moment after you move to a new one. The extension drops an unchanged title when the video changes inside a tab, but after switching to another tab a short slice of time can be credited to the previous title. Not confirmed on a real browser yet.
+- **The same title for different videos merges.** The stored address masks video ids, so the title is the only identity: two different videos with the same title are one item, and the same video watched twice is one item with two visits.
+- **Private or unlisted video titles are shown.** Whatever title the tab shows is listed, including the title of a private or unlisted video, on the local dashboard (and to anyone who can read the dashboard, see the first limit). Webmail and chat sites keep no title (the extension drops them), but their domain is listed in `sites`, like any other site.
+- **A visit can be 0 on an item that has time.** Visits count where an event starts: a video that began before the period (say the evening before Monday) has its first minutes in the previous week and shows time in this one with no visit here.
 - The dashboard files are read from disk on every request, so a `ui` folder copied in later works without a restart.
 
 ### Security notes
 
-- The Origin check keeps ordinary **web pages** out. It is not a defence against another program on this PC, which can send any Origin header it likes. That is why the endpoint exposes only status, nothing sensitive.
-- **A token cannot be shared safely with an extension** (an extension has no secret store the agent can trust), so a token on this endpoint would give false security. **Event transfer from the extension will use a different, stronger design, decided on Day 3.** Nothing in this endpoint accepts or returns events.
+- The Origin check keeps ordinary **web pages** out. It is not a defence against another program on this PC, which can send any Origin header it likes. The `/status` route exposes only status. The report routes are different: they hold video titles and site names, so they need the UI token (or an allowlisted extension), consent and tracking ON, and the "Known limits" above apply.
+- **A token cannot be shared safely with an extension** (an extension has no secret store the agent can trust), so a token on the extension's routes would give false security. **A stronger design for event transfer from the extension was planned for Day 3 and is not built.** Today the extension's `POST /events` is protected only by the Host check and the allowlisted Origin or extension id, which a program on this PC can imitate.
 
 ## Where consent is saved
 

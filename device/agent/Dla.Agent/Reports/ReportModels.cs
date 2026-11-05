@@ -32,7 +32,10 @@ public sealed record WeeklyReportEntry(int Number, DateOnly FirstDay, DateOnly L
 /// A weekly report's graph is <see cref="Days"/>; a monthly report's graph is <see cref="Weeks"/> (empty in a weekly report).
 /// Platforms outside the four listed are in <see cref="OtherPlatformsSeconds"/>, so Platforms plus Other add up to <see cref="TotalSeconds"/>.
 /// <see cref="Links"/> (the top items of each of the four platforms, by tab title) and <see cref="Sites"/> (the other sites, by domain) are
-/// breakdowns of that same time. They are the ONLY parts of a report that hold a title or a domain; no id, address or session is ever in it.
+/// breakdowns of that same time: per platform, listed items + Untitled + NotListed = the Content seconds and counts, and listed sites +
+/// NotListed = <see cref="OtherPlatformsSeconds"/>. They are the ONLY parts of a report that hold a page title or a site name, so a report is no
+/// longer only numbers; no event id, address or session is in it. They go only to the local UI over the loopback link and are never synced to
+/// the cloud. Limits: 10 items per platform, 100 sites; a site is a quick visit when its total in this period is strictly under 300 seconds.
 /// </summary>
 public sealed record ActivityReport(
     ReportKind Kind,

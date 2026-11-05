@@ -5,9 +5,12 @@ public sealed record DashboardPlatform(string Platform, double TotalSeconds, IRe
 
 /// <summary>
 /// What the daily dashboard shows for one local calendar day. It is cut out of a one-day <see cref="ActivityReport"/>, so it uses exactly the
-/// report rules (overlapping events counted once, content counted by content_count, landing pages not counted as content) and holds no event
-/// data except the two breakdowns: <see cref="Links"/> (video titles per platform) and <see cref="Sites"/> (the other sites), which are the same
-/// as the report's. Content keys: instagram reels; youtube shorts and videos; tiktok videos; facebook reels.
+/// report rules (overlapping events counted once, content counted by content_count, landing pages not counted as content). It holds no event
+/// rows, ids, addresses or sessions, but it DOES hold page titles and site names in two places: <see cref="Links"/> (the top video titles of
+/// each of the four platforms, top 10 each) and <see cref="Sites"/> (the other sites, top 100, with quick visits marked). Both are exactly the
+/// day report's <see cref="ActivityReport.Links"/> and <see cref="ActivityReport.Sites"/> (see ReportGenerator for the rules), so "quick" here
+/// means under 5 minutes today. They go only to the local UI over the loopback link and are never synced to the cloud.
+/// Content keys: instagram reels; youtube shorts and videos; tiktok videos; facebook reels.
 /// </summary>
 public sealed record DashboardToday(DateOnly Date, double TotalSeconds, IReadOnlyList<DashboardPlatform> Platforms, double OtherPlatformsSeconds,
     IReadOnlyList<PlatformLinks> Links, SiteList Sites)

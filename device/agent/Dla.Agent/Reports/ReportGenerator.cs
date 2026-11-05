@@ -16,6 +16,23 @@ namespace Dla.Agent.Reports;
 ///  3. Content count = the sum of content_count of the events that START inside the period. A continuation of the same content has
 ///     content_count 0, so it adds time but no count.
 ///  4. Platforms outside the four supported ones are counted in the total and in OtherPlatformsSeconds, so the parts add up.
+///
+/// THE TWO BREAKDOWNS (ActivityReport.Links and ActivityReport.Sites). They are cut from the same time as everything above, so they never
+/// add time of their own, and they are the only parts of a report that hold page titles or site names. Only on the loopback link; never synced.
+///  5. Links = the top items of each of the four platforms, by tab title. Seconds come from the same segments as the content time (one
+///     moment counts once, cut at the period edges, landing pages excluded) and are grouped by platform, content kind and cleaned title.
+///     Visits = the sum of content_count of the events that START in the period (rule 3), so they add up to the Content counts. Per platform,
+///     listed items + Untitled + NotListed = the platform's content seconds and counts. Only the top MaxItemsPerPlatform (10) items per
+///     platform are listed, the rest are summed in NotListed. Facebook never lists items (the extension keeps no title there): all of it is Untitled.
+///  6. Title cleaning (LinkTitles.Clean): whitespace is collapsed, a leading "(3) " notification counter is removed, a title that is only the
+///     platform's own name (a page that has not loaded its video yet) is Untitled, and a title is cut to 120 characters. Letter case is kept.
+///     A missing, blank or generic title is Untitled; it is never shown as an item.
+///  7. Sites = time on pages whose platform is NOT one of the four, grouped by domain (lower case). Listed sites + NotListed = OtherPlatformsSeconds
+///     exactly (NotListed also holds time on pages with no domain). At most MaxSites (100) are listed, biggest first; a site is a quick visit when
+///     its TOTAL time in the report's period is strictly under QuickVisitSeconds (300). The quick-visit totals cover every site, listed or not.
+///  8. KNOWN LIMITS. The title is the tab title, which can lag behind a video the tab has just moved to, so a short slice of time may be credited to
+///     the previous title after a tab switch. The stored address masks video ids, so two different videos with the same title are one item.
+///     A private or unlisted video's title is a normal title and is shown. Time zones, midnight and month ends work as for the rest of the report.
 /// </summary>
 public sealed class ReportGenerator
 {
