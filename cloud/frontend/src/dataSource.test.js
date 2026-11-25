@@ -1,6 +1,6 @@
 // TEST DATA below is made up for these tests. It is not real activity and it is not used by the app.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentError, fetchReport, fetchToday, parseReport, parseToday } from "./dataSource.js";
+import { AgentError, fetchReport, fetchToday, parseItemUrl, parseReport, parseToday } from "./dataSource.js";
 
 // TEST DATA: what the agent sends (field names as in Reports/DashboardModels.cs and ReportModels.cs, camelCase).
 const rawToday = () => ({
@@ -186,6 +186,63 @@ const parsedLinks = () => [
   { platform: "tiktok", items: [], untitled: { items: 0, seconds: 0, visits: 0 }, notListed: { items: 0, seconds: 0, visits: 0 } },
   { platform: "facebook", items: [], untitled: { items: 4, seconds: 120, visits: 4 }, notListed: { items: 0, seconds: 0, visits: 0 } },
 ];
+
+describe("universal safe URL pipeline: parseItemUrl", () => {
+  it("allows valid https and http URLs", () => {
+    expect(parseItemUrl("https://w3schools.com/php/tutorial.asp")).toBe("https://w3schools.com/php/tutorial.asp");
+    expect(parseItemUrl("http://example.com/blog/post-1")).toBe("http://example.com/blog/post-1");
+  });
+
+  it("strips queries and fragments defensively", () => {
+    expect(parseItemUrl("https://example.com/page?query=123&utm=abc")).toBe("https://example.com/page");
+    expect(parseItemUrl("https://example.com/page#heading-2")).toBe("https://example.com/page");
+  });
+
+  it("rejects masked URLs containing *", () => {
+    expect(parseItemUrl("https://chatgpt.com/c/*")).toBeNull();
+    expect(parseItemUrl("https://www.instagram.com/reels/*")).toBeNull();
+    expect(parseItemUrl("https://www.tiktok.com/@user/video/*")).toBeNull();
+  });
+
+  it("rejects non-HTTP(S) schemes", () => {
+    expect(parseItemUrl("javascript:alert(1)")).toBeNull();
+    expect(parseItemUrl("file:///C:/Users/test/secrets.txt")).toBeNull();
+    expect(parseItemUrl("data:text/html,<b>hi</b>")).toBeNull();
+    expect(parseItemUrl("chrome://settings")).toBeNull();
+  });
+
+  it("rejects URLs with embedded credentials", () => {
+    expect(parseItemUrl("https://user:pass@example.com/account")).toBeNull();
+  });
+
+  it("rejects invalid, null, empty or non-string inputs", () => {
+    expect(parseItemUrl("")).toBeNull();
+    expect(parseItemUrl(null)).toBeNull();
+    expect(parseItemUrl(undefined)).toBeNull();
+    expect(parseItemUrl(12345)).toBeNull();
+    expect(parseItemUrl("not-a-url")).toBeNull();
+  });
+
+  it("parses links items with and without safe URLs", () => {
+    const raw = [
+      {
+        platform: "w3schools.com",
+        items: [
+          { title: "PHP Tutorial", activityType: "webpage", seconds: 100, visits: 1, url: "https://www.w3schools.com/php" },
+          { title: "Secret Page", activityType: "webpage", seconds: 50, visits: 1, url: "https://www.w3schools.com/private/*" },
+          { title: "No URL Page", activityType: "webpage", seconds: 30, visits: 1 },
+        ],
+        untitled: { seconds: 0, visits: 0 },
+        notListed: { items: 0, seconds: 0, visits: 0 },
+      },
+    ];
+    const parsed = parseToday({ ...rawToday(), links: raw });
+    const items = parsed.links[0].items;
+    expect(items[0].url).toBe("https://www.w3schools.com/php");
+    expect(items[1].url).toBeUndefined();
+    expect(items[2].url).toBeUndefined();
+  });
+});
 
 describe("links and sites: optional, and never trusted", () => {
   it("an older agent's answer (no lists) parses exactly as before: the keys are not even there", () => {

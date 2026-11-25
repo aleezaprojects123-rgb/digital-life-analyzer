@@ -4,7 +4,7 @@ import {
 } from "./components.jsx";
 import { fetchReport } from "./dataSource.js";
 import { formatDuration, formatMonthRange, formatWeekRange, localToday, weekdayShort } from "./format.js";
-import { cardsFromReport, comparePeriods, MONTHLY_CHART_CAPACITY_SECONDS, WEEKLY_CHART_CAPACITY_SECONDS } from "./model.js";
+import { cardsFromReport, comparePeriods, MONTHLY_CHART_CAPACITY_SECONDS, QUALIFYING_CARD_SECONDS, WEEKLY_CHART_CAPACITY_SECONDS } from "./model.js";
 import { useAgentData } from "./useAgentData.js";
 
 const KINDS = {
@@ -125,7 +125,12 @@ export default function ReportPage({ kind }) {
           This {words.unit} is still in progress, so it is compared with the whole of last {words.unit}.
         </p>
       ) : null}
-      {shown.sites ? <SitesSection sites={shown.sites} /> : null}
+      {shown.sites || (shown.platforms && shown.platforms.some((p) => {
+        const s = p.seconds ?? p.totalSeconds ?? 0;
+        return s > 0 && s < QUALIFYING_CARD_SECONDS;
+      })) ? (
+        <SitesSection sites={shown.sites} links={shown.links} platforms={shown.platforms} />
+      ) : null}
     </section>
   );
 }

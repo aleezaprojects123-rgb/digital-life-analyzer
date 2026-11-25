@@ -330,21 +330,21 @@ describe("platform cards", () => {
     expect(contentText("youtube", {})).toBe("0 shorts · 0 videos");
   });
 
-  it("builds today's five cards from the data", () => {
+  it("builds today's qualifying cards (> 5 minutes) from the data without zero-usage or combined other card", () => {
     const cards = cardsFromToday(testToday);
-    expect(cards.map((c) => c.name)).toEqual(["Instagram", "YouTube", "TikTok", "Facebook", "Other sites"]);
-    expect(cards.map((c) => c.seconds)).toEqual([3600, 1800, 1800, 0, 900]);
-    expect(cards.map((c) => c.detail)).toEqual(["20 reels", "5 shorts · 1 video", "10 videos", "0 reels", "Combined time"]);
+    expect(cards.map((c) => c.name)).toEqual(["Instagram", "YouTube", "TikTok"]);
+    expect(cards.map((c) => c.seconds)).toEqual([3600, 1800, 1800]);
+    expect(cards.map((c) => c.detail)).toEqual(["20 reels", "5 shorts · 1 video", "10 videos"]);
   });
 
-  it("builds a report's cards by picking each platform's content out of the content list", () => {
+  it("builds a report's cards by picking each platform's content out of the content list and sorting by usage descending", () => {
     const report = {
       otherSeconds: 600,
       platforms: [
-        { platform: "instagram", seconds: 100 },
-        { platform: "youtube", seconds: 200 },
-        { platform: "tiktok", seconds: 300 },
-        { platform: "facebook", seconds: 400 },
+        { platform: "instagram", seconds: 400 },
+        { platform: "youtube", seconds: 500 },
+        { platform: "tiktok", seconds: 600 },
+        { platform: "facebook", seconds: 700 },
       ],
       content: [
         { platform: "instagram", activityType: "reel", count: 4, watchSeconds: 1 },
@@ -355,17 +355,309 @@ describe("platform cards", () => {
       ],
     };
     const cards = cardsFromReport(report);
-    expect(cards.map((c) => c.detail)).toEqual(["4 reels", "3 shorts · 2 videos", "9 videos", "1 reel", "Combined time"]);
-    expect(cards.map((c) => c.seconds)).toEqual([100, 200, 300, 400, 600]);
+    expect(cards.map((c) => c.name)).toEqual(["Facebook", "TikTok", "YouTube", "Instagram"]);
+    expect(cards.map((c) => c.detail)).toEqual(["1 reel", "9 videos", "3 shorts · 2 videos", "4 reels"]);
+    expect(cards.map((c) => c.seconds)).toEqual([700, 600, 500, 400]);
+  });
+
+  it("dynamically sorts any application with highest usage to the top, without fixed priority", () => {
+    const todayYouTubeLeader = {
+      ...testToday,
+      platforms: [
+        { platform: "facebook", seconds: 500, content: { reels: 1 } },
+        { platform: "youtube", seconds: 5000, content: { shorts: 10, videos: 2 } },
+        { platform: "instagram", seconds: 600, content: { reels: 2 } },
+        { platform: "tiktok", seconds: 800, content: { videos: 4 } },
+      ],
+    };
+    const cardsY = cardsFromToday(todayYouTubeLeader);
+    expect(cardsY.map((c) => c.name)).toEqual(["YouTube", "TikTok", "Instagram", "Facebook"]);
+    expect(cardsY[0].name).toBe("YouTube");
+
+    const todayFacebookLeader = {
+      ...testToday,
+      platforms: [
+        { platform: "facebook", seconds: 7200, content: { reels: 10 } },
+        { platform: "youtube", seconds: 1200, content: { shorts: 2, videos: 1 } },
+        { platform: "instagram", seconds: 600, content: { reels: 2 } },
+        { platform: "tiktok", seconds: 800, content: { videos: 1 } },
+      ],
+    };
+    const cardsF = cardsFromToday(todayFacebookLeader);
+    expect(cardsF.map((c) => c.name)).toEqual(["Facebook", "YouTube", "TikTok", "Instagram"]);
+    expect(cardsF[0].name).toBe("Facebook");
+
+    const todayTikTokLeader = {
+      ...testToday,
+      platforms: [
+        { platform: "facebook", seconds: 500, content: { reels: 1 } },
+        { platform: "youtube", seconds: 1500, content: { shorts: 1, videos: 1 } },
+        { platform: "instagram", seconds: 2000, content: { reels: 5 } },
+        { platform: "tiktok", seconds: 9000, content: { videos: 30 } },
+      ],
+    };
+    const cardsT = cardsFromToday(todayTikTokLeader);
+    expect(cardsT.map((c) => c.name)).toEqual(["TikTok", "Instagram", "YouTube", "Facebook"]);
+    expect(cardsT[0].name).toBe("TikTok");
+  });
+
+  it("handles 5 or fewer applications (fits without scrolling)", () => {
+    const today3Apps = {
+      ...testToday,
+      platforms: [
+        { platform: "instagram", seconds: 1000, content: {} },
+        { platform: "youtube", seconds: 3000, content: {} },
+        { platform: "tiktok", seconds: 2000, content: {} },
+      ],
+    };
+    const cards3 = cardsFromToday(today3Apps);
+    expect(cards3.length).toBeLessThanOrEqual(5);
+    expect(cards3.map((c) => c.name)).toEqual(["YouTube", "TikTok", "Instagram"]);
+
+    const today4Apps = {
+      ...testToday,
+      platforms: [
+        { platform: "facebook", seconds: 500, content: {} },
+        { platform: "instagram", seconds: 1000, content: {} },
+        { platform: "youtube", seconds: 3000, content: {} },
+        { platform: "tiktok", seconds: 2000, content: {} },
+      ],
+    };
+    const cards4 = cardsFromToday(today4Apps);
+    expect(cards4.length).toBe(4);
+    expect(cards4.map((c) => c.name)).toEqual(["YouTube", "TikTok", "Instagram", "Facebook"]);
+  });
+
+  it("handles more than 5 applications dynamically sorted descending by usage", () => {
+    const todayManyApps = {
+      ...testToday,
+      platforms: [
+        { platform: "instagram", seconds: 500, content: {} },
+        { platform: "youtube", seconds: 600, content: {} },
+        { platform: "tiktok", seconds: 700, content: {} },
+        { platform: "facebook", seconds: 400, content: {} },
+        { platform: "reddit", seconds: 800, content: {} },
+        { platform: "whatsapp", seconds: 900, content: {} },
+        { platform: "github", seconds: 1200, content: {} },
+      ],
+    };
+    const cards = cardsFromToday(todayManyApps);
+    expect(cards.map((c) => c.name)).toEqual(["Github", "Whatsapp", "Reddit", "TikTok", "YouTube", "Instagram", "Facebook"]);
+    expect(cards.map((c) => c.seconds)).toEqual([1200, 900, 800, 700, 600, 500, 400]);
+    expect(cards.length).toBe(7); // > 5 applications
   });
 
   it("does not count another platform's content on a card", () => {
     const cards = cardsFromReport({
       otherSeconds: 0,
-      platforms: [{ platform: "instagram", seconds: 1 }],
+      platforms: [{ platform: "instagram", seconds: 600 }],
       content: [{ platform: "facebook", activityType: "reel", count: 99, watchSeconds: 0 }],
     });
     expect(cards[0].detail).toBe("0 reels");
+  });
+});
+
+describe("agreed dashboard requirements and exact 5-minute rule", () => {
+  // 1. 6-minute usage appears as an individual card.
+  it("case 1: 6-minute usage appears as an individual card", () => {
+    const today = {
+      platforms: [{ platform: "instagram", seconds: 360, content: { reels: 1 } }],
+      sites: { sites: [{ domain: "chatgpt.com", seconds: 360 }] },
+    };
+    const cards = cardsFromToday(today);
+    expect(cards.some((c) => c.key === "instagram" && c.seconds === 360)).toBe(true);
+    expect(cards.some((c) => c.key === "chatgpt.com" && c.seconds === 360)).toBe(true);
+  });
+
+  // 2. Exact 5-minute (300s) usage qualifies for an individual card; 299s does not.
+  it("case 2: exact 5-minute boundary (299s = no card, 300s = card, 301s = card) in Today and Reports", () => {
+    const today = {
+      platforms: [
+        { platform: "tiktok", seconds: 299, content: { videos: 1 } },
+        { platform: "facebook", seconds: 300, content: { reels: 1 } },
+        { platform: "youtube", seconds: 301, content: { videos: 1 } },
+      ],
+      sites: {
+        sites: [
+          { domain: "under.example.org", seconds: 299, quickVisit: true },
+          { domain: "exact.example.org", seconds: 300, quickVisit: false },
+          { domain: "over.example.org", seconds: 301, quickVisit: false },
+        ],
+        quickVisitSites: 1,
+        quickVisitSeconds: 299,
+      },
+    };
+    const todayCards = cardsFromToday(today);
+    expect(todayCards.some((c) => c.key === "tiktok")).toBe(false);
+    expect(todayCards.some((c) => c.key === "under.example.org")).toBe(false);
+    expect(todayCards.some((c) => c.key === "facebook" && c.seconds === 300)).toBe(true);
+    expect(todayCards.some((c) => c.key === "exact.example.org" && c.seconds === 300)).toBe(true);
+    expect(todayCards.some((c) => c.key === "youtube" && c.seconds === 301)).toBe(true);
+    expect(todayCards.some((c) => c.key === "over.example.org" && c.seconds === 301)).toBe(true);
+
+    const report = {
+      platforms: [
+        { platform: "tiktok", seconds: 299 },
+        { platform: "facebook", seconds: 300 },
+        { platform: "youtube", seconds: 301 },
+      ],
+      content: [],
+      sites: {
+        sites: [
+          { domain: "under.example.org", seconds: 299, quickVisit: true },
+          { domain: "exact.example.org", seconds: 300, quickVisit: false },
+          { domain: "over.example.org", seconds: 301, quickVisit: false },
+        ],
+      },
+    };
+    const reportCards = cardsFromReport(report);
+    expect(reportCards.some((c) => c.key === "tiktok")).toBe(false);
+    expect(reportCards.some((c) => c.key === "under.example.org")).toBe(false);
+    expect(reportCards.some((c) => c.key === "facebook" && c.seconds === 300)).toBe(true);
+    expect(reportCards.some((c) => c.key === "exact.example.org" && c.seconds === 300)).toBe(true);
+    expect(reportCards.some((c) => c.key === "youtube" && c.seconds === 301)).toBe(true);
+    expect(reportCards.some((c) => c.key === "over.example.org" && c.seconds === 301)).toBe(true);
+  });
+
+  // 3. 4-minute usage appears under Quick visits.
+  it("case 3: 4-minute usage appears under Quick visits (not in top cards)", () => {
+    const today = {
+      platforms: [{ platform: "tiktok", seconds: 240, content: { videos: 1 } }],
+      sites: {
+        sites: [{ domain: "fourmin.example.org", seconds: 240, quickVisit: true }],
+        quickVisitSites: 1,
+        quickVisitSeconds: 240,
+      },
+    };
+    const cards = cardsFromToday(today);
+    expect(cards.some((c) => c.key === "tiktok")).toBe(false);
+    expect(cards.some((c) => c.key === "fourmin.example.org")).toBe(false);
+    expect(cards).toHaveLength(0);
+  });
+
+  // 4. Zero-usage applications do not appear as cards.
+  it("case 4: zero-usage applications do not appear as cards", () => {
+    const today = {
+      platforms: [
+        { platform: "instagram", seconds: 0, content: {} },
+        { platform: "youtube", seconds: 0, content: {} },
+        { platform: "tiktok", seconds: 0, content: {} },
+        { platform: "facebook", seconds: 0, content: {} },
+      ],
+      sites: { sites: [] },
+    };
+    const cards = cardsFromToday(today);
+    expect(cards).toHaveLength(0);
+  });
+
+  // 5. A website with more than 5 minutes gets its own card, not an Other sites combined card.
+  it("case 5: a website with more than 5 minutes gets its own card, not an Other sites combined card", () => {
+    const today = {
+      platforms: [],
+      sites: {
+        sites: [
+          { domain: "chatgpt.com", seconds: 1200 },
+          { domain: "claude.ai", seconds: 900 },
+          { domain: "w3schools.com", seconds: 600 },
+        ],
+      },
+    };
+    const cards = cardsFromToday(today);
+    expect(cards.map((c) => c.name)).toEqual(["ChatGPT", "Claude", "W3Schools"]);
+    expect(cards.some((c) => c.key === "other" || c.name === "Other sites")).toBe(false);
+  });
+
+  // 6. Cards are sorted by descending usage.
+  it("case 6: cards are sorted by descending usage", () => {
+    const today = {
+      platforms: [
+        { platform: "youtube", seconds: 600, content: {} },
+        { platform: "instagram", seconds: 1500, content: {} },
+      ],
+      sites: {
+        sites: [
+          { domain: "chatgpt.com", seconds: 3600 },
+          { domain: "claude.ai", seconds: 1200 },
+        ],
+      },
+    };
+    const cards = cardsFromToday(today);
+    expect(cards.map((c) => c.name)).toEqual(["ChatGPT", "Instagram", "Claude", "YouTube"]);
+    expect(cards.map((c) => c.seconds)).toEqual([3600, 1500, 1200, 600]);
+  });
+
+  // 7. Five or fewer cards do not require horizontal scrolling.
+  it("case 7: five or fewer cards fit within the visible area without horizontal scrolling", () => {
+    const today = {
+      platforms: [
+        { platform: "instagram", seconds: 2000, content: {} },
+        { platform: "youtube", seconds: 1500, content: {} },
+      ],
+      sites: {
+        sites: [
+          { domain: "chatgpt.com", seconds: 1200 },
+          { domain: "claude.ai", seconds: 800 },
+        ],
+      },
+    };
+    const cards = cardsFromToday(today);
+    expect(cards.length).toBe(4);
+    expect(cards.length).toBeLessThanOrEqual(5);
+  });
+
+  // 8. More than five cards enable horizontal scrolling.
+  it("case 8: more than five cards keep all cards in one row and enable horizontal scrolling", () => {
+    const today = {
+      platforms: [
+        { platform: "instagram", seconds: 2000, content: {} },
+        { platform: "youtube", seconds: 1800, content: {} },
+        { platform: "tiktok", seconds: 1600, content: {} },
+        { platform: "facebook", seconds: 1400, content: {} },
+      ],
+      sites: {
+        sites: [
+          { domain: "chatgpt.com", seconds: 1200 },
+          { domain: "claude.ai", seconds: 1000 },
+          { domain: "w3schools.com", seconds: 800 },
+        ],
+      },
+    };
+    const cards = cardsFromToday(today);
+    expect(cards.length).toBe(7);
+    expect(cards.length).toBeGreaterThan(5);
+    expect(cards.map((c) => c.name)).toEqual(["Instagram", "YouTube", "TikTok", "Facebook", "ChatGPT", "Claude", "W3Schools"]);
+  });
+
+  // 9. Actual links appear for all supported platforms.
+  it("case 9: actual links appear for all supported platforms and websites", () => {
+    const today = {
+      platforms: [
+        { platform: "youtube", seconds: 1200, content: { videos: 1 } },
+        { platform: "instagram", seconds: 900, content: { reels: 1 } },
+        { platform: "tiktok", seconds: 800, content: { videos: 1 } },
+        { platform: "facebook", seconds: 700, content: { reels: 1 } },
+      ],
+      sites: {
+        sites: [{ domain: "chatgpt.com", seconds: 600 }],
+      },
+      links: [
+        { platform: "youtube", items: [{ title: "Tutorial Video", activityType: "video", seconds: 600, visits: 1 }], untitled: {}, notListed: {} },
+        { platform: "instagram", items: [{ title: "Cool Reel", activityType: "reel", seconds: 500, visits: 1 }], untitled: {}, notListed: {} },
+        { platform: "tiktok", items: [{ title: "Funny Clip", activityType: "short_video", seconds: 400, visits: 1 }], untitled: {}, notListed: {} },
+        { platform: "facebook", items: [{ title: "Live Stream", activityType: "reel", seconds: 300, visits: 1 }], untitled: {}, notListed: {} },
+        { platform: "chatgpt.com", items: [{ title: "Coding Session", activityType: "webpage", seconds: 200, visits: 2 }], untitled: {}, notListed: {} },
+      ],
+    };
+    const cards = cardsFromToday(today);
+    for (const card of cards) {
+      expect(card.links).toBeDefined();
+      expect(card.links.items.length).toBeGreaterThan(0);
+    }
+    expect(cards.find((c) => c.key === "youtube").links.items[0].title).toBe("Tutorial Video");
+    expect(cards.find((c) => c.key === "instagram").links.items[0].title).toBe("Cool Reel");
+    expect(cards.find((c) => c.key === "tiktok").links.items[0].title).toBe("Funny Clip");
+    expect(cards.find((c) => c.key === "facebook").links.items[0].title).toBe("Live Stream");
+    expect(cards.find((c) => c.key === "chatgpt.com").links.items[0].title).toBe("Coding Session");
   });
 });
 
@@ -377,8 +669,8 @@ describe("highlightText (the line under the cards)", () => {
   });
 
   it("uses the singular for one item", () => {
-    const one = cardsFromToday({ ...testToday, platforms: [{ platform: "tiktok", seconds: 60, content: { videos: 1 } }] });
-    expect(highlightText(one, 60)).toBe("1 item in 0h 01m");
+    const one = cardsFromToday({ ...testToday, platforms: [{ platform: "tiktok", seconds: 600, content: { videos: 1 } }] });
+    expect(highlightText(one, 600)).toBe("1 item in 0h 10m");
   });
 
   it("is hidden (null) when the count is 0", () => {

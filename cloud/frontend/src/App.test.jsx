@@ -20,14 +20,14 @@ vi.mock("./platformIcons.js", async (importOriginal) => {
 
 const rawToday = (over = {}) => ({
   date: "2026-10-31", // a Saturday
-  totalSeconds: 8100, // 2h 15m = 3600 + 1800 + 1800 + 0 + 900
+  totalSeconds: 8100, // 2h 15m = 3600 + 1800 + 1800 + 900
   platforms: [
     { platform: "instagram", totalSeconds: 3600, content: { reels: 20 } },
     { platform: "youtube", totalSeconds: 1800, content: { shorts: 5, videos: 1 } },
     { platform: "tiktok", totalSeconds: 1800, content: { videos: 10 } },
-    { platform: "facebook", totalSeconds: 0, content: { reels: 0 } },
+    { platform: "facebook", totalSeconds: 900, content: { reels: 0 } },
   ],
-  otherPlatformsSeconds: 900,
+  otherPlatformsSeconds: 0,
   ...over,
 });
 
@@ -261,7 +261,7 @@ describe("Today", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Today");
   });
 
-  it("shows the date, the total and one card per platform plus Other sites", async () => {
+  it("shows the date, the total and cards for qualifying platforms", async () => {
     fakeAgent(everything());
     const { container } = render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "Saturday, 31 October" })).toBeInTheDocument();
@@ -269,9 +269,9 @@ describe("Today", () => {
     expect(card(container, "instagram")).toEqual({ time: "1h 00m", detail: "20 reels" });
     expect(card(container, "youtube")).toEqual({ time: "0h 30m", detail: "5 shorts · 1 video" });
     expect(card(container, "tiktok")).toEqual({ time: "0h 30m", detail: "10 videos" });
-    expect(card(container, "facebook")).toEqual({ time: "0h 00m", detail: "0 reels" });
-    expect(card(container, "other")).toEqual({ time: "0h 15m", detail: "Combined time" });
-    expect(container.querySelectorAll(".platform-card")).toHaveLength(5);
+    expect(card(container, "facebook")).toEqual({ time: "0h 15m", detail: "0 reels" });
+    expect(container.querySelector('[data-platform="other"]')).toBeNull();
+    expect(container.querySelectorAll(".platform-card")).toHaveLength(4);
   });
 
   it("builds the highlight line from the real totals", async () => {
@@ -291,7 +291,7 @@ describe("Today", () => {
     await screen.findByText("Saturday, 31 October");
     expect(container.querySelector(".total-time")).toHaveTextContent("1h 00m");
     expect(container.querySelector(".highlight")).toHaveTextContent("2 items in 1h 00m");
-    expect(container.querySelectorAll(".platform-card")).toHaveLength(2); // TikTok and Other sites: only what the agent sent
+    expect(container.querySelectorAll(".platform-card")).toHaveLength(1); // TikTok only: only what the agent sent
   });
 
   it("hides the highlight when no content was counted", async () => {
@@ -315,7 +315,7 @@ describe("Today", () => {
     const { container } = render(<App />);
     await screen.findByText("Saturday, 31 October");
     const rows = [...container.querySelectorAll(".legend-row")].map((r) => r.querySelector(".legend-name").textContent + r.querySelector("strong").textContent);
-    expect(rows).toEqual(["Instagram45%", "YouTube22%", "TikTok22%", "Facebook0%", "Other sites11%"]);
+    expect(rows).toEqual(["Instagram45%", "YouTube22%", "TikTok22%", "Facebook11%"]);
     expect(container.querySelector(".donut-center")).toHaveTextContent("2h 15m");
     expect(container.querySelector(".donut").style.background).toContain("conic-gradient");
   });
@@ -420,7 +420,7 @@ describe("Weekly", () => {
     expect(card(container, "youtube")).toEqual({ time: "1h 30m", detail: "12 shorts · 3 videos" });
     expect(card(container, "tiktok")).toEqual({ time: "1h 00m", detail: "25 videos" });
     expect(card(container, "facebook")).toEqual({ time: "0h 30m", detail: "9 reels" });
-    expect(card(container, "other")).toEqual({ time: "1h 00m", detail: "Combined time" });
+    expect(container.querySelector('[data-platform="other"]')).toBeNull();
   });
 
   it("draws each day against 24 hours, and no bar for a day with no time", async () => {
@@ -870,12 +870,12 @@ describe("platform icons", () => {
     tiktok: "/test-fixture/tiktok.png",
     facebook: "/test-fixture/facebook.png",
   };
-  const NAMES = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook", other: "Other sites" };
+  const NAMES = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook" };
   const GENERIC = { instagram: "◎", youtube: "▶", tiktok: "♪", facebook: "◈", other: "▦" };
-  const LEGEND_ORDER = ["instagram", "youtube", "tiktok", "facebook", "other"];
+  const LEGEND_ORDER = ["instagram", "youtube", "tiktok", "facebook"];
 
-  async function openToday() {
-    fakeAgent(everything());
+  async function openToday(agentOverrides) {
+    fakeAgent(everything(agentOverrides));
     const view = render(<App />);
     await screen.findByText("Saturday, 31 October");
     return view;
@@ -900,8 +900,8 @@ describe("platform icons", () => {
     icons.override = FILES;
     const { container } = await openToday();
     const rows = legendRows(container);
-    expect(rows).toHaveLength(5);
-    LEGEND_ORDER.slice(0, 4).forEach((key, i) => {
+    expect(rows).toHaveLength(4);
+    LEGEND_ORDER.forEach((key, i) => {
       expect(rows[i].querySelector("img.platform-img")).toHaveAttribute("src", FILES[key]);
       expect(rows[i].querySelector(".legend-name")).toHaveTextContent(NAMES[key]);
     });
@@ -951,22 +951,33 @@ describe("platform icons", () => {
     expect(container.querySelector(".total-time")).toHaveTextContent("2h 15m"); // the screen is otherwise the same
   });
 
-  it("'Other sites' uses the generic icon, even if someone puts a file for it in the folder", async () => {
-    icons.override = { ...FILES, other: "/test-fixture/other.png" };
-    const { container } = await openToday();
-    const other = cardOf(container, "other");
-    expect(other.querySelector("img")).toBeNull();
-    expect(other.querySelector(".platform-glyph")).toHaveTextContent(GENERIC.other);
-    expect(other.querySelector(".platform-name")).toHaveTextContent("Other sites");
-    expect(legendRows(container)[4].querySelector("img")).toBeNull();
-    expect(legendRows(container)[4].querySelector(".platform-glyph")).toHaveTextContent(GENERIC.other);
-    expect(container.innerHTML).not.toContain("other.png");
+  it("an individual website uses the generic fallback icon when it has no custom icon file", async () => {
+    icons.override = { ...FILES };
+    const { container } = await openToday({
+      [URLS.today]: [
+        200,
+        rawToday({
+          sites: { sites: [{ domain: "example.org", seconds: 900 }] },
+        }),
+      ],
+    });
+    const siteCard = cardOf(container, "example.org");
+    expect(siteCard.querySelector("img")).toBeNull();
+    expect(siteCard.querySelector(".platform-glyph")).toHaveTextContent(GENERIC.other);
+    expect(siteCard.querySelector(".platform-name")).toHaveTextContent("example.org");
   });
 
-  it("'Other sites' uses the generic icon in the real build too (no file for it)", async () => {
-    const { container } = await openToday(); // icons.override is null: the real lookup and the real folder
-    expect(cardOf(container, "other").querySelector("img")).toBeNull();
-    expect(cardOf(container, "other").querySelector(".platform-glyph")).toHaveTextContent(GENERIC.other);
+  it("individual websites use the generic icon in the real build too (no file for it)", async () => {
+    const { container } = await openToday({
+      [URLS.today]: [
+        200,
+        rawToday({
+          sites: { sites: [{ domain: "example.org", seconds: 900 }] },
+        }),
+      ],
+    });
+    expect(cardOf(container, "example.org").querySelector("img")).toBeNull();
+    expect(cardOf(container, "example.org").querySelector(".platform-glyph")).toHaveTextContent(GENERIC.other);
   });
 
   it("uses the real files that are in src/assets/platform-icons, and the generic icon for any that are not", async () => {

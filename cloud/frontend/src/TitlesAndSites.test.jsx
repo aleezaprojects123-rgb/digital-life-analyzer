@@ -6,7 +6,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PlatformCard, SitesSection } from "./components.jsx";
-import { activityLabel } from "./model.js";
+import { activityLabel, cardsFromToday, resolveQuickSites } from "./model.js";
 
 afterEach(cleanup);
 
@@ -111,10 +111,18 @@ describe("Top videos / links under a platform card", () => {
   });
 
   it("with no items but untitled time, it says both", () => {
-    const { container } = render(<PlatformCard card={card("instagram", { platform: "instagram", items: [], untitled: remainder(4, 300, 4), notListed: remainder() })} />);
+    const { container } = render(<PlatformCard card={card("tiktok", { platform: "tiktok", items: [], untitled: remainder(4, 300, 4), notListed: remainder() })} />);
     fireEvent.click(button());
     expect(body(container).textContent).toContain("No titles recorded yet");
     expect(body(container).textContent).toContain("Untitled (4 items) · 5m");
+  });
+
+  it("Instagram says that reel titles are not recorded, and shows untitled time", () => {
+    const { container } = render(<PlatformCard card={card("instagram", { platform: "instagram", items: [], untitled: remainder(52, 5000, 52), notListed: remainder() })} />);
+    fireEvent.click(button());
+    expect(within(body(container)).getByText("Titles aren't recorded for Instagram Reels")).toBeVisible();
+    expect(body(container).textContent).not.toContain("No titles recorded yet");
+    expect(body(container).textContent).toContain("Untitled (52 items) · 1h 23m");
   });
 
   it("Facebook says that titles are not recorded, even if the agent sent something", () => {
@@ -178,6 +186,159 @@ describe("Top videos / links under a platform card", () => {
     expect(first).toHaveAttribute("aria-expanded", "true");
     expect(second).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("expands 'and X more' when clicked to reveal all remaining recorded links, and collapses back", () => {
+    const seventeenItems = Array.from({ length: 17 }, (_, i) => ({
+      title: `Video Title ${i + 1}`,
+      activityType: "video",
+      seconds: (18 - i) * 10,
+      visits: 1,
+    }));
+    const { container } = render(
+      <PlatformCard
+        card={card("youtube", {
+          platform: "youtube",
+          items: seventeenItems,
+          untitled: remainder(),
+          notListed: remainder(),
+        })}
+      />,
+    );
+    fireEvent.click(button());
+
+    // Initially in compact view: exactly 10 items shown
+    let rows = container.querySelectorAll(".title-list li");
+    expect(rows).toHaveLength(10);
+    expect(within(body(container)).getByText("Video Title 1")).toBeVisible();
+    expect(within(body(container)).getByText("Video Title 10")).toBeVisible();
+    expect(within(body(container)).queryByText("Video Title 11")).toBeNull();
+
+    // "and 7 more" button is present and clickable
+    const moreBtn = screen.getByRole("button", { name: /^and 7 more/ });
+    expect(moreBtn).toBeVisible();
+
+    // Click "and 7 more" to expand
+    fireEvent.click(moreBtn);
+
+    // All 17 items are now revealed
+    rows = container.querySelectorAll(".title-list li");
+    expect(rows).toHaveLength(17);
+    expect(within(body(container)).getByText("Video Title 11")).toBeVisible();
+    expect(within(body(container)).getByText("Video Title 17")).toBeVisible();
+
+    // "Show less" button is present
+    const lessBtn = screen.getByRole("button", { name: "Show less" });
+    expect(lessBtn).toBeVisible();
+
+    // Click "Show less" to collapse back
+    fireEvent.click(lessBtn);
+    rows = container.querySelectorAll(".title-list li");
+    expect(rows).toHaveLength(10);
+    expect(within(body(container)).queryByText("Video Title 11")).toBeNull();
+    expect(screen.getByRole("button", { name: /^and 7 more/ })).toBeVisible();
+  });
+
+  it("website cards (ChatGPT, W3Schools) display their recorded links using the standard card design", () => {
+    const chatGptCard = {
+      key: "chatgpt.com",
+      name: "ChatGPT",
+      icon: "🌐",
+      seconds: 1200,
+      detail: "",
+      content: {},
+      links: {
+        platform: "chatgpt.com",
+        items: [
+          { title: "React State Management Discussion", activityType: "webpage", seconds: 800, visits: 3 },
+          { title: "Python Async Architecture", activityType: "webpage", seconds: 400, visits: 2 },
+        ],
+        untitled: remainder(),
+        notListed: remainder(),
+      },
+    };
+    const { container } = render(<PlatformCard card={chatGptCard} />);
+    const toggle = screen.getByRole("button", { name: /Top videos \/ links on ChatGPT/ });
+    expect(toggle).toBeVisible();
+    fireEvent.click(toggle);
+
+    const rows = container.querySelectorAll(".title-list li");
+    expect(rows).toHaveLength(2);
+    expect(within(body(container)).getByText("React State Management Discussion")).toBeVisible();
+    expect(within(body(container)).getByText("Python Async Architecture")).toBeVisible();
+    expect(rows[0].querySelector(".title-meta").textContent).toContain("Item · 13m · 3 visits");
+  });
+
+  it("renders a safe URL as plain text below the title (no anchor, no href)", () => {
+    const customCard = {
+      key: "w3schools.com",
+      name: "W3Schools",
+      icon: "🌐",
+      seconds: 600,
+      detail: "",
+      content: {},
+      links: {
+        platform: "w3schools.com",
+        items: [
+          { title: "JavaScript Tutorial", activityType: "webpage", seconds: 400, visits: 2, url: "https://www.w3schools.com/js/default.asp" },
+          { title: "HTML Tutorial", activityType: "webpage", seconds: 200, visits: 1 },
+        ],
+        untitled: remainder(),
+        notListed: remainder(),
+      },
+    };
+    const { container } = render(<PlatformCard card={customCard} />);
+    fireEvent.click(button());
+
+    const rows = container.querySelectorAll(".title-list li");
+    expect(rows).toHaveLength(2);
+
+    // Row 0 has a safe URL -> rendered as plain text span, NOT as <a>
+    expect(rows[0].querySelector("a")).toBeNull();
+    const titleSpan = rows[0].querySelector("span.title-text");
+    expect(titleSpan).not.toBeNull();
+    expect(titleSpan.tagName).toBe("SPAN");
+    expect(titleSpan.textContent).toBe("JavaScript Tutorial");
+    const urlSpan = rows[0].querySelector("span.title-url");
+    expect(urlSpan).not.toBeNull();
+    expect(urlSpan.textContent).toBe("https://www.w3schools.com/js/default.asp");
+
+    // Row 1 has no URL -> only title span, no url span
+    expect(rows[1].querySelector("a")).toBeNull();
+    const spanEl = rows[1].querySelector("span.title-text");
+    expect(spanEl).not.toBeNull();
+    expect(spanEl.textContent).toBe("HTML Tutorial");
+    expect(rows[1].querySelector("span.title-url")).toBeNull();
+  });
+
+  it("defensively suppresses non-http or masked URLs at render time", () => {
+    const cardWithBadUrls = {
+      key: "docs.example.org",
+      name: "Docs",
+      icon: "🌐",
+      seconds: 500,
+      detail: "",
+      content: {},
+      links: {
+        platform: "docs.example.org",
+        items: [
+          { title: "XSS Attempt", activityType: "webpage", seconds: 300, visits: 1, url: "javascript:alert(1)" },
+          { title: "Masked URL", activityType: "webpage", seconds: 200, visits: 1, url: "https://docs.example.org/doc/*" },
+        ],
+        untitled: remainder(),
+        notListed: remainder(),
+      },
+    };
+    const { container } = render(<PlatformCard card={cardWithBadUrls} />);
+    fireEvent.click(button());
+
+    const rows = container.querySelectorAll(".title-list li");
+    expect(rows[0].querySelector("a")).toBeNull();
+    expect(rows[0].querySelector("span.title-text").textContent).toBe("XSS Attempt");
+    expect(rows[0].querySelector("span.title-url")).toBeNull();
+    expect(rows[1].querySelector("a")).toBeNull();
+    expect(rows[1].querySelector("span.title-text").textContent).toBe("Masked URL");
+    expect(rows[1].querySelector("span.title-url")).toBeNull();
+  });
 });
 
 // ---- Sites ------------------------------------------------------------------------------------------------------------------------
@@ -193,24 +354,39 @@ const sites = (over = {}) => ({
 const column = (name) => screen.getByRole("heading", { name }).parentElement;
 
 describe("the Sites section", () => {
-  it("has a main list and a quick-visit list, a quick-visit total, and the privacy line", () => {
+  it("shows only Quick visits (omits main sites to avoid duplicating cards), a quick-visit total, and the privacy line", () => {
     render(<SitesSection sites={sites()} />);
     expect(screen.getByRole("heading", { name: "Sites", level: 2 })).toBeInTheDocument();
-    const main = column("Main sites (5 minutes or more)");
+    expect(screen.queryByRole("heading", { name: /Main sites/ })).toBeNull();
+    expect(screen.queryByText("docs.example.org")).toBeNull();
+    expect(screen.queryByText("news.example.org")).toBeNull();
     const quick = column("Quick visits (under 5 minutes)");
-    expect(within(main).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["docs.example.org1h 10m", "news.example.org6m"]);
     expect(within(quick).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["quick.example.org2m", "tiny.example.org<1m"]);
     expect(within(quick).getByText("2 sites · 3m in total")).toBeInTheDocument();
     expect(screen.getByText("Titles and sites stay on this PC")).toBeInTheDocument();
   });
 
-  it("the agent's quickVisit flag decides the list, not the time: nothing is worked out here", () => {
+  it("the agent's quickVisit flag decides whether a site is in Quick visits", () => {
     // made up to disagree with any threshold: 100 s is flagged 'not quick', 5000 s is flagged 'quick'
     render(<SitesSection sites={sites({ sites: [site("flagged-main.example.org", 100, false), site("flagged-quick.example.org", 5000, true)], quickVisitSites: 1, quickVisitSeconds: 5000 })} />);
-    expect(within(column("Main sites (5 minutes or more)")).getByText("flagged-main.example.org")).toBeInTheDocument();
     expect(within(column("Quick visits (under 5 minutes)")).getByText("flagged-quick.example.org")).toBeInTheDocument();
-    expect(within(column("Main sites (5 minutes or more)")).queryByText("flagged-quick.example.org")).toBeNull();
     expect(within(column("Quick visits (under 5 minutes)")).queryByText("flagged-main.example.org")).toBeNull();
+  });
+
+  it("fallback classification when quickVisit is undefined uses strictly < 300s (299s = Quick, 300s/301s omitted from Quick)", () => {
+    render(<SitesSection sites={sites({
+      sites: [
+        { domain: "under.example.org", seconds: 299 },
+        { domain: "exact.example.org", seconds: 300 },
+        { domain: "over.example.org", seconds: 301 },
+      ],
+      quickVisitSites: 1,
+      quickVisitSeconds: 299,
+    })} />);
+    const quick = column("Quick visits (under 5 minutes)");
+    expect(within(quick).getByText("under.example.org")).toBeInTheDocument();
+    expect(within(quick).queryByText("exact.example.org")).toBeNull();
+    expect(within(quick).queryByText("over.example.org")).toBeNull();
   });
 
   it("the quick-visit total is the agent's total (it counts sites the list left out), not a sum of what is listed", () => {
@@ -244,7 +420,7 @@ describe("the Sites section", () => {
     const alert = vi.fn();
     vi.stubGlobal("alert", alert);
     const bad = "<img src=x onerror=alert(1)>.example.org";
-    const { container } = render(<SitesSection sites={sites({ sites: [site(bad, 900, false), site("<script>alert(2)</script>", 5, true)], quickVisitSites: 1, quickVisitSeconds: 5 })} />);
+    const { container } = render(<SitesSection sites={sites({ sites: [site(bad, 200, true), site("<script>alert(2)</script>", 5, true)], quickVisitSites: 2, quickVisitSeconds: 205 })} />);
 
     expect(container.textContent).toContain(bad);
     expect(container.textContent).toContain("<script>alert(2)</script>");
@@ -255,5 +431,348 @@ describe("the Sites section", () => {
     expect(domains[0]).toHaveAttribute("title", bad);
     expect(alert).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  describe("Quick visits safe URL display (Fix 4)", () => {
+    it("displays a single safe URL as plain text under the correct website (no anchor, no href)", () => {
+      const testSites = {
+        sites: [
+          {
+            domain: "quick.example.org",
+            seconds: 120,
+            quickVisit: true,
+            url: "https://quick.example.org/article-1",
+          },
+        ],
+        quickVisitSites: 1,
+        quickVisitSeconds: 120,
+      };
+      const { container } = render(<SitesSection sites={testSites} />);
+      const quick = column("Quick visits (under 5 minutes)");
+      expect(within(quick).getByText("quick.example.org")).toBeInTheDocument();
+      expect(within(quick).getByText("2m")).toBeInTheDocument();
+      const urlSpan = within(quick).getByText("https://quick.example.org/article-1");
+      expect(urlSpan).toBeInTheDocument();
+      expect(urlSpan.tagName).toBe("SPAN");
+      expect(urlSpan).toHaveClass("title-url");
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[href]")).toBeNull();
+    });
+
+    it("displays multiple safe URLs for a website without mixing them with other websites", () => {
+      const testSites = {
+        sites: [
+          {
+            domain: "alpha.example.org",
+            seconds: 180,
+            quickVisit: true,
+            urls: ["https://alpha.example.org/page-1", "https://alpha.example.org/page-2"],
+          },
+          {
+            domain: "beta.example.org",
+            seconds: 90,
+            quickVisit: true,
+            url: "https://beta.example.org/home",
+          },
+        ],
+        quickVisitSites: 2,
+        quickVisitSeconds: 270,
+      };
+      const { container } = render(<SitesSection sites={testSites} />);
+      const quick = column("Quick visits (under 5 minutes)");
+      const listItems = within(quick).getAllByRole("listitem");
+      expect(listItems).toHaveLength(2);
+
+      // alpha has its two URLs and not beta's
+      expect(within(listItems[0]).getByText("alpha.example.org")).toBeInTheDocument();
+      expect(within(listItems[0]).getByText("https://alpha.example.org/page-1")).toBeInTheDocument();
+      expect(within(listItems[0]).getByText("https://alpha.example.org/page-2")).toBeInTheDocument();
+      expect(within(listItems[0]).queryByText("https://beta.example.org/home")).toBeNull();
+
+      // beta has its URL and not alpha's
+      expect(within(listItems[1]).getByText("beta.example.org")).toBeInTheDocument();
+      expect(within(listItems[1]).getByText("https://beta.example.org/home")).toBeInTheDocument();
+      expect(within(listItems[1]).queryByText("https://alpha.example.org/page-1")).toBeNull();
+
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[href]")).toBeNull();
+    });
+
+    it("extracts and associates safe URLs from the links prop (PlatformLinks) matching the domain", () => {
+      const testSites = {
+        sites: [
+          { domain: "quick.example.org", seconds: 120, quickVisit: true },
+        ],
+        quickVisitSites: 1,
+        quickVisitSeconds: 120,
+      };
+      const testLinks = [
+        {
+          platform: "quick.example.org",
+          items: [
+            { title: "Quick Page 1", url: "https://quick.example.org/doc", seconds: 60, visits: 1 },
+            { title: "Quick Page 2", url: "https://quick.example.org/help", seconds: 60, visits: 1 },
+          ],
+        },
+        {
+          platform: "other.example.org",
+          items: [
+            { title: "Other Page", url: "https://other.example.org/unrelated", seconds: 300, visits: 1 },
+          ],
+        },
+      ];
+      const { container } = render(<SitesSection sites={testSites} links={testLinks} />);
+      const quick = column("Quick visits (under 5 minutes)");
+      expect(within(quick).getByText("https://quick.example.org/doc")).toBeInTheDocument();
+      expect(within(quick).getByText("https://quick.example.org/help")).toBeInTheDocument();
+      expect(within(quick).queryByText("https://other.example.org/unrelated")).toBeNull();
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[href]")).toBeNull();
+    });
+
+    it("suppresses unsafe schemes (javascript:) and masked URLs containing *", () => {
+      const testSites = {
+        sites: [
+          {
+            domain: "unsafe.example.org",
+            seconds: 60,
+            quickVisit: true,
+            urls: [
+              "javascript:alert(1)",
+              "https://unsafe.example.org/masked/*",
+              "data:text/html,bad",
+              "https://unsafe.example.org/safe-page",
+            ],
+          },
+        ],
+        quickVisitSites: 1,
+        quickVisitSeconds: 60,
+      };
+      const { container } = render(<SitesSection sites={testSites} />);
+      const quick = column("Quick visits (under 5 minutes)");
+      expect(within(quick).getByText("unsafe.example.org")).toBeInTheDocument();
+      expect(within(quick).getByText("https://unsafe.example.org/safe-page")).toBeInTheDocument();
+      expect(within(quick).queryByText(/javascript/)).toBeNull();
+      expect(within(quick).queryByText(/masked/)).toBeNull();
+      expect(within(quick).queryByText(/data:/)).toBeNull();
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[href]")).toBeNull();
+    });
+
+    it("displays website name and time correctly when no URL is available (does not invent homepages)", () => {
+      const testSites = {
+        sites: [
+          { domain: "plain.example.org", seconds: 45, quickVisit: true },
+        ],
+        quickVisitSites: 1,
+        quickVisitSeconds: 45,
+      };
+      const { container } = render(<SitesSection sites={testSites} />);
+      const quick = column("Quick visits (under 5 minutes)");
+      expect(within(quick).getByText("plain.example.org")).toBeInTheDocument();
+      expect(within(quick).getByText("1m")).toBeInTheDocument();
+      expect(within(quick).queryByText("http")).toBeNull();
+      expect(container.querySelectorAll(".title-url")).toHaveLength(0);
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[href]")).toBeNull();
+    });
+  });
+
+  describe("Fix 5: Universal website tracking and display (no minimum visit duration)", () => {
+    it("resolveQuickSites: correctly classifies 0s, 1s, 2s, 10s, 30s, 299s, 300s, 301s for platforms and websites", () => {
+      const sitesData = {
+        sites: [
+          { domain: "zero.example.org", seconds: 0 },
+          { domain: "one-sec.example.org", seconds: 1 },
+          { domain: "ten-sec.example.org", seconds: 10 },
+          { domain: "thirty-sec.example.org", seconds: 30 },
+          { domain: "under299.example.org", seconds: 299 },
+          { domain: "exact300.example.org", seconds: 300 },
+          { domain: "over301.example.org", seconds: 301 },
+        ],
+      };
+      const platformsData = [
+        { platform: "youtube", seconds: 1 },
+        { platform: "instagram", seconds: 2 },
+        { platform: "tiktok", seconds: 29 },
+        { platform: "facebook", seconds: 299 },
+        { platform: "zero-plat", seconds: 0 },
+        { platform: "main-plat", seconds: 300 },
+      ];
+
+      const quick = resolveQuickSites(sitesData, platformsData);
+
+      // 0s and >= 300s excluded
+      expect(quick.some((s) => s.domain === "zero.example.org")).toBe(false);
+      expect(quick.some((s) => s.domain === "exact300.example.org")).toBe(false);
+      expect(quick.some((s) => s.domain === "over301.example.org")).toBe(false);
+      expect(quick.some((s) => s.platform === "zero-plat")).toBe(false);
+      expect(quick.some((s) => s.platform === "main-plat")).toBe(false);
+
+      // 1s, 2s, 10s, 29s, 30s, 299s included
+      expect(quick.some((s) => s.domain === "one-sec.example.org" && s.seconds === 1)).toBe(true);
+      expect(quick.some((s) => s.domain === "ten-sec.example.org" && s.seconds === 10)).toBe(true);
+      expect(quick.some((s) => s.domain === "thirty-sec.example.org" && s.seconds === 30)).toBe(true);
+      expect(quick.some((s) => s.domain === "under299.example.org" && s.seconds === 299)).toBe(true);
+      expect(quick.some((s) => s.domain === "youtube.com" && s.seconds === 1)).toBe(true);
+      expect(quick.some((s) => s.domain === "instagram.com" && s.seconds === 2)).toBe(true);
+      expect(quick.some((s) => s.domain === "tiktok.com" && s.seconds === 29)).toBe(true);
+      expect(quick.some((s) => s.domain === "facebook.com" && s.seconds === 299)).toBe(true);
+
+      // Sorted descending by seconds
+      for (let i = 0; i < quick.length - 1; i++) {
+        expect(quick[i].seconds).toBeGreaterThanOrEqual(quick[i + 1].seconds);
+      }
+    });
+
+    it("displays short visits (1s to 299s) to YouTube, Instagram, TikTok, and Facebook in Quick Visits", () => {
+      const testSites = {
+        sites: [],
+        quickVisitSites: 0,
+        quickVisitSeconds: 0,
+      };
+      const testPlatforms = [
+        { platform: "youtube", seconds: 1 },
+        { platform: "instagram", seconds: 45 },
+        { platform: "tiktok", seconds: 12 },
+        { platform: "facebook", seconds: 200 },
+      ];
+      const testLinks = [
+        {
+          platform: "youtube",
+          items: [{ title: "Short YT Clip", url: "https://www.youtube.com/watch?v=short1", seconds: 1, visits: 1 }],
+        },
+        {
+          platform: "instagram",
+          items: [{ title: "Quick Reel", url: "https://www.instagram.com/reel/reel1", seconds: 45, visits: 1 }],
+        },
+        {
+          platform: "tiktok",
+          items: [{ title: "Quick Video", url: "https://www.tiktok.com/@user/video/tt1", seconds: 12, visits: 1 }],
+        },
+        {
+          platform: "facebook",
+          items: [{ title: "Reel", url: "https://www.facebook.com/watch/?v=fb1", seconds: 200, visits: 1 }],
+        },
+      ];
+
+      const { container } = render(<SitesSection sites={testSites} links={testLinks} platforms={testPlatforms} />);
+      const quick = column("Quick visits (under 5 minutes)");
+
+      // All four platforms appear with their domains
+      expect(within(quick).getByText("youtube.com")).toBeInTheDocument();
+      expect(within(quick).getByText("instagram.com")).toBeInTheDocument();
+      expect(within(quick).getByText("tiktok.com")).toBeInTheDocument();
+      expect(within(quick).getByText("facebook.com")).toBeInTheDocument();
+
+      // Safe URLs appear as plain text (with query params stripped by the privacy sanitizer)
+      expect(within(quick).getByText("https://www.youtube.com/watch")).toBeInTheDocument();
+      expect(within(quick).getByText("https://www.instagram.com/reel/reel1")).toBeInTheDocument();
+      expect(within(quick).getByText("https://www.tiktok.com/@user/video/tt1")).toBeInTheDocument();
+      expect(within(quick).getByText("https://www.facebook.com/watch/")).toBeInTheDocument();
+
+      // Total count reflects all 4 platforms
+      expect(within(quick).getByText(/4 sites/)).toBeInTheDocument();
+
+      // Non-clickable: no <a> or href attributes
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[href]")).toBeNull();
+    });
+
+    it("ordinary websites (Wikipedia, W3Schools) follow the universal rule and appear in Quick Visits for short visits", () => {
+      const testSites = {
+        sites: [
+          { domain: "wikipedia.org", seconds: 1 },
+          { domain: "w3schools.com", seconds: 10 },
+        ],
+        quickVisitSites: 2,
+        quickVisitSeconds: 11,
+      };
+      const testLinks = [
+        {
+          platform: "wikipedia.org",
+          items: [{ title: "Main Page", url: "https://en.wikipedia.org/wiki/Main_Page", seconds: 1, visits: 1 }],
+        },
+        {
+          platform: "w3schools.com",
+          items: [{ title: "HTML Intro", url: "https://www.w3schools.com/html/default.asp", seconds: 10, visits: 1 }],
+        },
+      ];
+
+      const { container } = render(<SitesSection sites={testSites} links={testLinks} />);
+      const quick = column("Quick visits (under 5 minutes)");
+
+      expect(within(quick).getByText("wikipedia.org")).toBeInTheDocument();
+      expect(within(quick).getByText("w3schools.com")).toBeInTheDocument();
+      expect(within(quick).getByText("https://en.wikipedia.org/wiki/Main_Page")).toBeInTheDocument();
+      expect(within(quick).getByText("https://www.w3schools.com/html/default.asp")).toBeInTheDocument();
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[href]")).toBeNull();
+    });
+
+    it("does not duplicate platforms or websites between Main Cards (>= 300s) and Quick Visits (< 300s)", () => {
+      const todayData = {
+        date: "2026-10-31",
+        totalSeconds: 3600,
+        platforms: [
+          { platform: "youtube", seconds: 300, content: { videos: 1 } },
+          { platform: "instagram", seconds: 299, content: { reels: 1 } },
+        ],
+        sites: {
+          sites: [
+            { domain: "w3schools.com", seconds: 301, quickVisit: false },
+            { domain: "wikipedia.org", seconds: 2, quickVisit: true },
+          ],
+          quickVisitSites: 1,
+          quickVisitSeconds: 2,
+        },
+      };
+
+      const cards = cardsFromToday(todayData);
+      // Main cards should only contain >= 300s
+      expect(cards.some((c) => c.key === "youtube")).toBe(true);
+      expect(cards.some((c) => c.key === "w3schools.com")).toBe(true);
+      expect(cards.some((c) => c.key === "instagram")).toBe(false);
+      expect(cards.some((c) => c.key === "wikipedia.org")).toBe(false);
+
+      const quick = resolveQuickSites(todayData.sites, todayData.platforms);
+      // Quick visits should only contain < 300s
+      expect(quick.some((s) => s.domain === "instagram.com")).toBe(true);
+      expect(quick.some((s) => s.domain === "wikipedia.org")).toBe(true);
+      expect(quick.some((s) => s.domain === "youtube.com")).toBe(false);
+      expect(quick.some((s) => s.domain === "w3schools.com")).toBe(false);
+    });
+
+    it("deduplicates domain entries when both sites and platforms report the same domain", () => {
+      const sitesData = {
+        sites: [
+          { domain: "youtube.com", seconds: 60, quickVisit: true },
+        ],
+        quickVisitSites: 1,
+        quickVisitSeconds: 60,
+      };
+      const platformsData = [
+        { platform: "youtube", seconds: 60 },
+      ];
+
+      const quick = resolveQuickSites(sitesData, platformsData);
+      expect(quick.filter((s) => s.domain === "youtube.com")).toHaveLength(1);
+    });
+
+    it("displays empty state when all platform and website visits are 0 seconds or empty", () => {
+      const testSites = {
+        sites: [{ domain: "idle.example.org", seconds: 0 }],
+        quickVisitSites: 0,
+        quickVisitSeconds: 0,
+      };
+      const testPlatforms = [
+        { platform: "youtube", seconds: 0 },
+        { platform: "instagram", seconds: 0 },
+      ];
+
+      render(<SitesSection sites={testSites} platforms={testPlatforms} />);
+      expect(screen.getByText("No other sites tracked in this period")).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Quick visits (under 5 minutes)" })).toBeNull();
+    });
   });
 });

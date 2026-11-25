@@ -23,12 +23,12 @@ const sites = () => ({
 
 const today = (over = {}) => ({
   date: "2026-10-31",
-  totalSeconds: 1200,
+  totalSeconds: 3600,
   platforms: [
-    { platform: "instagram", totalSeconds: 300, content: { reels: 3 } },
-    { platform: "youtube", totalSeconds: 600, content: { shorts: 0, videos: 1 } },
-    { platform: "tiktok", totalSeconds: 0, content: { videos: 0 } },
-    { platform: "facebook", totalSeconds: 0, content: { reels: 0 } },
+    { platform: "instagram", totalSeconds: 600, content: { reels: 3 } },
+    { platform: "youtube", totalSeconds: 800, content: { shorts: 0, videos: 1 } },
+    { platform: "tiktok", totalSeconds: 500, content: { videos: 0 } },
+    { platform: "facebook", totalSeconds: 400, content: { reels: 0 } },
   ],
   otherPlatformsSeconds: 300,
   ...over,
@@ -38,13 +38,13 @@ const report = (kind, over = {}) => ({
   firstDay: kind === "Weekly" ? "2026-10-26" : "2026-10-01",
   lastDay: kind === "Weekly" ? "2026-11-01" : "2026-10-31",
   timeZoneId: "Test/Zone",
-  totalSeconds: 1200,
-  platforms: [{ platform: "instagram", seconds: 300 }, { platform: "youtube", seconds: 600 }, { platform: "tiktok", seconds: 0 }, { platform: "facebook", seconds: 0 }],
+  totalSeconds: 3600,
+  platforms: [{ platform: "instagram", seconds: 600 }, { platform: "youtube", seconds: 800 }, { platform: "tiktok", seconds: 500 }, { platform: "facebook", seconds: 400 }],
   otherPlatformsSeconds: 300,
   content: [{ platform: "instagram", activityType: "reel", count: 3, watchSeconds: 100 }],
-  days: [{ date: "2026-10-26", dayOfWeek: "Monday", totalSeconds: 1200 }],
+  days: [{ date: "2026-10-26", dayOfWeek: "Monday", totalSeconds: 3600 }],
   status: "InProgress",
-  weeks: kind === "Monthly" ? [{ number: 1, firstDay: "2026-10-01", lastDay: "2026-10-07", totalSeconds: 1200 }] : [],
+  weeks: kind === "Monthly" ? [{ number: 1, firstDay: "2026-10-01", lastDay: "2026-10-07", totalSeconds: 3600 }] : [],
   ...over,
 });
 
@@ -82,8 +82,8 @@ const SCREENS = [
 ];
 
 describe.each(SCREENS)("%s screen, with the new lists", (name, tab, ready) => {
-  async function show() {
-    fakeAgent();
+  async function show(agentOpts) {
+    fakeAgent(agentOpts);
     const view = render(<App />);
     await screen.findByText("Saturday, 31 October");
     if (tab) openTab(name);
@@ -92,14 +92,14 @@ describe.each(SCREENS)("%s screen, with the new lists", (name, tab, ready) => {
     return view;
   }
 
-  it("has a collapsed 'Top videos / links' button on each of the four platform cards, and none on 'Other sites'", async () => {
+  it("has a collapsed 'Top videos / links' button on each of the four platform cards, and no 'Other sites' card", async () => {
     const { container } = await show();
     expect(toggles()).toHaveLength(4);
     for (const key of ["instagram", "youtube", "tiktok", "facebook"]) {
       const inCard = within(cardOf(container, key)).getByRole("button", { name: /Top videos \/ links/ });
       expect(inCard).toHaveAttribute("aria-expanded", "false");
     }
-    expect(within(cardOf(container, "other")).queryByRole("button")).toBeNull();
+    expect(cardOf(container, "other")).toBeNull();
     expect(screen.getByText("Funny Cat")).not.toBeVisible();
   });
 
@@ -129,18 +129,44 @@ describe.each(SCREENS)("%s screen, with the new lists", (name, tab, ready) => {
     expect(within(cardOf(container, "facebook")).getByText("Titles aren't recorded for Facebook")).toBeVisible();
   });
 
-  it("has the Sites section below the platform cards, with both lists, the quick total and the privacy line", async () => {
+  it("has the Sites section below the platform cards with Quick visits only (no duplicate main sites) and the privacy line", async () => {
     const { container } = await show();
     const sitesSection = screen.getByRole("heading", { name: "Sites", level: 2 }).closest("section");
-    const lastCard = cardOf(container, "other");
+    const cards = container.querySelectorAll(".platform-card");
+    const lastCard = cards[cards.length - 1];
     // 'below': the section comes after the last platform card in the page
     expect(lastCard.compareDocumentPosition(sitesSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    expect(within(sitesSection).getByText("docs.example.org")).toBeInTheDocument();
+    // Main website (>= 300s) is in a main card, NOT duplicated in SitesSection
+    expect(cardOf(container, "docs.example.org")).toBeTruthy();
+    expect(within(sitesSection).queryByText("docs.example.org")).toBeNull();
+    expect(within(sitesSection).queryByRole("heading", { name: /Main sites/ })).toBeNull();
+
+    // Quick visit (< 300s) is in Quick visits, NOT in a main card
+    expect(cardOf(container, "quick.example.org")).toBeNull();
     expect(within(sitesSection).getByText("quick.example.org")).toBeInTheDocument();
     expect(within(sitesSection).getByText("1 site · 2m in total")).toBeInTheDocument();
     expect(within(sitesSection).getByText("Titles and sites stay on this PC")).toBeInTheDocument();
-    expect(within(lastCard).getByText("Other sites")).toBeInTheDocument(); // the existing card stays
+  });
+
+  it("places a 300s website in a main card only and a 299s website in Quick visits only", async () => {
+    const boundarySites = {
+      sites: [
+        { domain: "exact300.example.org", seconds: 300, quickVisit: false },
+        { domain: "under299.example.org", seconds: 299, quickVisit: true },
+      ],
+      notListed: { sites: 0, seconds: 0 },
+      quickVisitSites: 1,
+      quickVisitSeconds: 299,
+    };
+    const { container } = await show({ siteList: boundarySites });
+    const sitesSection = screen.getByRole("heading", { name: "Sites", level: 2 }).closest("section");
+
+    expect(cardOf(container, "exact300.example.org")).toBeTruthy();
+    expect(within(sitesSection).queryByText("exact300.example.org")).toBeNull();
+
+    expect(cardOf(container, "under299.example.org")).toBeNull();
+    expect(within(sitesSection).getByText("under299.example.org")).toBeInTheDocument();
   });
 });
 
@@ -155,7 +181,7 @@ describe("an older agent (no links, no sites)", () => {
     expect(screen.queryByRole("button", { name: /Top videos/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Sites" })).toBeNull();
     expect(screen.queryByText("Titles and sites stay on this PC")).toBeNull();
-    expect(container.querySelectorAll(".platform-card")).toHaveLength(5);
+    expect(container.querySelectorAll(".platform-card")).toHaveLength(4);
   });
 });
 
@@ -172,10 +198,12 @@ describe("empty lists from a current agent", () => {
     await screen.findByText("No other sites tracked in this period");
 
     expect(toggles()).toHaveLength(4); // the cards always stay, with or without titles
-    for (const key of ["instagram", "youtube", "tiktok"]) {
+    for (const key of ["youtube", "tiktok"]) {
       fireEvent.click(within(cardOf(container, key)).getByRole("button", { name: /Top videos/ }));
       expect(within(cardOf(container, key)).getByText("No titles recorded yet")).toBeVisible();
     }
+    fireEvent.click(within(cardOf(container, "instagram")).getByRole("button", { name: /Top videos/ }));
+    expect(within(cardOf(container, "instagram")).getByText("Titles aren't recorded for Instagram Reels")).toBeVisible();
   });
 });
 
@@ -198,7 +226,7 @@ describe("untrusted text on the whole page", () => {
 
     expect(screen.getByText("<script>alert(1)</script>")).toBeVisible();
     expect(screen.getByText("<img src=x onerror=alert(2)>")).toBeVisible();
-    expect(screen.getByText("<img src=x onerror=alert(3)>.example.org")).toBeVisible();
+    expect(screen.getAllByText("<img src=x onerror=alert(3)>.example.org").length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector("script, [onerror]")).toBeNull();
     expect(container.querySelector(".titles-body img, .sites-card img, .titles-body a, .sites-card a")).toBeNull();
     expect(alert).not.toHaveBeenCalled();

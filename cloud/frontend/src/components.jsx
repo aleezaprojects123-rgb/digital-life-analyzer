@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
-import { activityLabel, barHeights, conicGradient, DONUT_COLORS, gridlines, statusBadge } from "./model.js";
+import { activityLabel, barHeights, conicGradient, DONUT_COLORS, DOMAIN_TO_PLATFORM, gridlines, QUALIFYING_CARD_SECONDS, resolveQuickSites, statusBadge } from "./model.js";
 import { countWord, formatDuration, formatDurationShort } from "./format.js";
 import { PLATFORM_ICON_NAMES, platformIconUrl } from "./platformIcons.js";
+import { parseItemUrl } from "./dataSource.js";
 
 // ---- the three states every page can be in -------------------------------------------------------------------------
 
@@ -67,8 +68,7 @@ export function PageHead({ eyebrow, title, note }) {
  * fails to load falls back to the generic icon too. "Other sites" has no file, so it always shows the generic icon.
  */
 export function PlatformIcon({ platform, fallback, size = 20 }) {
-  // Only the four platforms can have a file; anything else ("Other sites") always gets the generic icon.
-  const url = PLATFORM_ICON_NAMES.includes(platform) ? platformIconUrl(platform) : undefined;
+  const url = platform ? platformIconUrl(platform) : undefined;
   return <IconImage key={url ?? "generic"} url={url} fallback={fallback} size={size} />;
 }
 
@@ -100,9 +100,17 @@ export function PlatformCard({ card }) {
  */
 function TopTitles({ card }) {
   const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const bodyId = useId();
   const { items, untitled, notListed } = card.links;
   const hasUntitled = untitled.items > 0 || untitled.visits > 0 || untitled.seconds > 0;
+
+  const INITIAL_COUNT = 10;
+  const hasExtraItems = items.length > INITIAL_COUNT;
+  const visibleItems = showAll || !hasExtraItems ? items : items.slice(0, INITIAL_COUNT);
+  const extraItems = items.slice(INITIAL_COUNT);
+  const remainingCount = extraItems.length + (notListed.items || 0);
+  const remainingSeconds = extraItems.reduce((acc, it) => acc + it.seconds, 0) + (notListed.seconds || 0);
 
   return (
     <div className="titles">
@@ -113,23 +121,59 @@ function TopTitles({ card }) {
       <div id={bodyId} className="titles-body" hidden={!open}>
         {card.key === "facebook" ? (
           <p className="titles-empty">Titles aren't recorded for Facebook</p>
+        ) : card.key === "instagram" && items.length === 0 ? (
+          <>
+            <p className="titles-empty">Titles aren't recorded for Instagram Reels</p>
+            {hasUntitled ? (
+              <p className="titles-more">Untitled ({countWord(untitled.items, "item")}) · {formatDurationShort(untitled.seconds)}</p>
+            ) : null}
+          </>
         ) : (
           <>
             {items.length === 0 ? (
               <p className="titles-empty">No titles recorded yet</p>
             ) : (
               <ul className="title-list">
-                {items.map((item, i) => (
-                  <li key={`${i}|${item.activityType}|${item.title}`}>
-                    <span className="title-text" dir="auto" title={item.title}>{item.title}</span>
-                    <span className="title-meta">
-                      {activityLabel(item.activityType)} · {formatDurationShort(item.seconds)} · {countWord(item.visits, "visit")}
-                    </span>
-                  </li>
-                ))}
+                {visibleItems.map((item, i) => {
+                  const safeUrl = item.url ? parseItemUrl(item.url) : null;
+                  return (
+                    <li key={`${i}|${item.activityType}|${item.title}`}>
+                      <span className="title-text" dir="auto" title={item.title}>{item.title}</span>
+                      {safeUrl ? (
+                        <span className="title-url" dir="ltr">{safeUrl}</span>
+                      ) : null}
+                      <span className="title-meta">
+                        {activityLabel(item.activityType)} · {formatDurationShort(item.seconds)} · {countWord(item.visits, "visit")}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
-            {notListed.items > 0 ? (
+            {hasExtraItems ? (
+              !showAll ? (
+                <button
+                  type="button"
+                  className="titles-more"
+                  onClick={() => setShowAll(true)}
+                >
+                  and {remainingCount} more · {formatDurationShort(remainingSeconds)}
+                </button>
+              ) : (
+                <>
+                  {notListed.items > 0 ? (
+                    <p className="titles-more">and {notListed.items} more · {formatDurationShort(notListed.seconds)}</p>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="titles-more"
+                    onClick={() => setShowAll(false)}
+                  >
+                    Show less
+                  </button>
+                </>
+              )
+            ) : notListed.items > 0 ? (
               <p className="titles-more">and {notListed.items} more · {formatDurationShort(notListed.seconds)}</p>
             ) : null}
             {hasUntitled ? (
@@ -142,16 +186,76 @@ function TopTitles({ card }) {
   );
 }
 
+function extractSiteUrls(site, links) {
+  const candidates = [];
+
+  if (typeof site.url === "string") candidates.push(site.url);
+  if (Array.isArray(site.urls)) {
+    for (const u of site.urls) {
+      if (typeof u === "string") candidates.push(u);
+    }
+  }
+  if (site.links) {
+    const items = Array.isArray(site.links) ? site.links : site.links.items;
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        if (typeof item?.url === "string") candidates.push(item.url);
+      }
+    }
+  }
+
+  const allLinks = Array.isArray(links) ? links : null;
+  if (allLinks && site.domain) {
+    const d = site.domain.toLowerCase();
+    const plat = site.platform || DOMAIN_TO_PLATFORM[d] || DOMAIN_TO_PLATFORM[d.replace(/^www\./, "")];
+    const found = allLinks.find((l) => {
+      const p = (l.platform || l.domain || l.name || "").toLowerCase();
+      return p === d || p === d.replace(/^www\./, "") || d === p.replace(/^www\./, "") || (plat && p === plat);
+    });
+    if (found) {
+      const items = Array.isArray(found.items) ? found.items : Array.isArray(found.links) ? found.links : [];
+      for (const item of items) {
+        if (typeof item?.url === "string") candidates.push(item.url);
+      }
+    }
+  }
+
+  const safe = [];
+  for (const c of candidates) {
+    const valid = parseItemUrl(c);
+    if (valid && !safe.includes(valid)) {
+      safe.push(valid);
+    }
+  }
+  return safe;
+}
+
 /**
- * The sites of the period that are not one of the four platforms, in two lists: the agent's own flag decides which list a site is
- * in (this code never works out the 5 minutes itself). The domains are untrusted text, shown as plain text only.
+ * The sites of the period with usage under 5 minutes (strictly < 300 seconds), including websites and social media platforms.
+ * Websites with usage >= 300 seconds are displayed as Main Website Cards and omitted here to prevent duplicates.
+ * Safe URLs are displayed as plain text. Domains are untrusted text, shown as plain text only.
  */
-export function SitesSection({ sites }) {
+export function SitesSection({ sites, links, platforms }) {
   const headingId = useId();
-  const main = sites.sites.filter((s) => !s.quickVisit);
-  const quick = sites.sites.filter((s) => s.quickVisit);
-  const more = sites.notListed;
-  const nothing = sites.sites.length === 0 && more.sites === 0 && !(more.seconds > 0);
+  const safeSites = sites ?? { sites: [], quickVisitSites: 0, quickVisitSeconds: 0 };
+  const allPlatforms = platforms ?? safeSites.platforms ?? [];
+  const quick = resolveQuickSites(safeSites, allPlatforms);
+
+  const rawSites = Array.isArray(safeSites.sites) ? safeSites.sites : [];
+  const trackedSites = rawSites.filter((s) => (s.seconds ?? s.totalSeconds ?? 0) > 0);
+  const addedCount = quick.filter(
+    (s) => s.platform && !rawSites.some((rs) => (rs.domain || rs.name || "").toLowerCase() === s.domain.toLowerCase())
+  ).length;
+  const addedSeconds = quick
+    .filter((s) => s.platform && !rawSites.some((rs) => (rs.domain || rs.name || "").toLowerCase() === s.domain.toLowerCase()))
+    .reduce((sum, s) => sum + (s.seconds ?? s.totalSeconds ?? 0), 0);
+
+  const totalQuickSites = (safeSites.quickVisitSites ?? 0) + addedCount;
+  const totalQuickSeconds = (safeSites.quickVisitSeconds ?? 0) + addedSeconds;
+
+  const more = safeSites.notListed ?? { sites: 0, seconds: 0 };
+  const nothing = trackedSites.length === 0 && quick.length === 0 && more.sites === 0 && !(more.seconds > 0) && totalQuickSites === 0;
+  const allLinks = links ?? safeSites.links;
 
   return (
     <section className="card sites-card" aria-labelledby={headingId}>
@@ -159,23 +263,17 @@ export function SitesSection({ sites }) {
       {nothing ? (
         <p className="titles-empty">No other sites tracked in this period</p>
       ) : (
-        <div className="sites-grid">
-          <div>
-            <h3>Main sites (5 minutes or more)</h3>
-            {main.length === 0 ? <p className="titles-empty">None in this period</p> : <SiteList sites={main} />}
-          </div>
-          <div>
-            <h3>Quick visits (under 5 minutes)</h3>
-            {sites.quickVisitSites > 0 ? (
-              <p className="quick-total">{countWord(sites.quickVisitSites, "site")} · {formatDurationShort(sites.quickVisitSeconds)} in total</p>
-            ) : null}
-            {quick.length === 0 ? <p className="titles-empty">None in this period</p> : <SiteList sites={quick} />}
-            {more.sites > 0 ? (
-              <p className="titles-more">and {more.sites} more · {formatDurationShort(more.seconds)}</p>
-            ) : more.seconds > 0 ? (
-              <p className="titles-more">Pages without a site name · {formatDurationShort(more.seconds)}</p>
-            ) : null}
-          </div>
+        <div>
+          <h3>Quick visits (under 5 minutes)</h3>
+          {totalQuickSites > 0 ? (
+            <p className="quick-total">{countWord(totalQuickSites, "site")} · {formatDurationShort(totalQuickSeconds)} in total</p>
+          ) : null}
+          {quick.length === 0 ? <p className="titles-empty">None in this period</p> : <SiteList sites={quick} links={allLinks} />}
+          {more.sites > 0 ? (
+            <p className="titles-more">and {more.sites} more · {formatDurationShort(more.seconds)}</p>
+          ) : more.seconds > 0 ? (
+            <p className="titles-more">Pages without a site name · {formatDurationShort(more.seconds)}</p>
+          ) : null}
         </div>
       )}
       <p className="subtle sites-privacy">Titles and sites stay on this PC</p>
@@ -183,15 +281,23 @@ export function SitesSection({ sites }) {
   );
 }
 
-function SiteList({ sites }) {
+function SiteList({ sites, links }) {
   return (
     <ul className="site-list">
-      {sites.map((site, i) => (
-        <li key={`${i}|${site.domain}`}>
-          <span className="site-domain" dir="auto" title={site.domain}>{site.domain}</span>
-          <span className="site-time">{formatDurationShort(site.seconds)}</span>
-        </li>
-      ))}
+      {sites.map((site, i) => {
+        const urls = extractSiteUrls(site, links);
+        return (
+          <li key={`${i}|${site.domain}`}>
+            <div className="site-info">
+              <span className="site-domain" dir="auto" title={site.domain}>{site.domain}</span>
+              {urls.map((url, uIdx) => (
+                <span key={uIdx} className="title-url" dir="ltr">{url}</span>
+              ))}
+            </div>
+            <span className="site-time">{formatDurationShort(site.seconds)}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

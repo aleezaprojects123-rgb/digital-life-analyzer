@@ -79,11 +79,42 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); min-width: 0; }
 
 /* ---- today ---- */
-.summary-grid { grid-template-columns: 1.15fr repeat(5, minmax(0, 1fr)); margin-bottom: 16px; }
-.total-card { background: linear-gradient(135deg, var(--accent-soft), var(--surface) 88%); display: flex; flex-direction: column; justify-content: center; min-height: 146px; }
+.summary-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  align-items: start;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+  margin-bottom: 16px;
+  padding-bottom: 6px;
+}
+.total-card {
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface) 88%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 146px;
+  flex: 0 0 210px;
+  min-width: 210px;
+}
 .total-label { font-size: 13px; color: var(--muted); font-weight: 650; }
 .total-time { font-size: clamp(30px, 3.5vw, 42px); font-weight: 780; letter-spacing: -0.05em; margin-top: 8px; white-space: nowrap; }
-.platform-card { padding: 17px 14px; min-height: 146px; }
+.summary-grid .platform-card {
+  padding: 17px 14px;
+  min-height: 146px;
+  flex: 0 0 calc((100% - 290px) / 5);
+  min-width: max(160px, calc((100% - 290px) / 5));
+}
+.platform-card {
+  padding: 17px 14px;
+  min-height: 146px;
+  flex: 0 0 calc((100% - 64px) / 5);
+  min-width: max(160px, calc((100% - 64px) / 5));
+}
 .platform-top { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
 .platform-icon { width: 28px; height: 28px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border-radius: 9px; font-size: 15px; flex-shrink: 0; }
 /* Platform icon files and the generic icons share one box per place (28px on a card, 18px in the legend), so every platform is the same size. */
@@ -103,15 +134,19 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
 .titles-body[hidden] { display: none; }
 .titles-empty { margin: 4px 0; color: var(--muted); font-size: 12px; }
 .titles-more { margin: 8px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+button.titles-more { display: block; background: transparent; border: 0; padding: 0; text-align: left; color: var(--accent); font-weight: 600; cursor: pointer; }
+button.titles-more:hover { text-decoration: underline; }
 .title-list, .site-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
 .title-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; font-weight: 650; }
+.title-url { display: block; margin-top: 1px; color: var(--muted); font-size: 11.5px; word-break: break-all; overflow-wrap: anywhere; }
 .title-meta { display: block; margin-top: 1px; color: var(--muted); font-size: 11.5px; }
 .sites-card { margin-top: 16px; }
 .sites-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .sites-grid h3 { font-size: 14px; margin: 0 0 10px; }
 .quick-total { margin: 0 0 10px; font-size: 12px; font-weight: 700; color: var(--accent); }
 .site-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
-.site-domain { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-info { min-width: 0; flex: 1; }
+.site-domain { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .site-time { flex-shrink: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sites-privacy { margin: 16px 0 0; }
 .highlight { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 14px; padding: 15px 18px; margin: 0 0 18px; font-weight: 700; }
@@ -142,8 +177,24 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
 .report-total { display: flex; flex-direction: column; justify-content: center; }
 .report-total .total-time { font-size: 38px; }
 .report-date { font-size: 14px; color: var(--muted); margin-bottom: 20px; }
-.platforms-week { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 16px 0; }
-.platforms-week .card { padding: 17px; }
+.platforms-week {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  align-items: start;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+  margin: 16px 0;
+  padding-bottom: 6px;
+}
+.platforms-week .card {
+  padding: 17px;
+  flex: 0 0 calc((100% - 64px) / 5);
+  min-width: max(160px, calc((100% - 64px) / 5));
+}
 .comparison { text-align: center; color: var(--ink); background: var(--accent-soft); border-radius: 14px; padding: 15px; font-weight: 700; }
 .comparison span { color: var(--accent); font-size: 18px; margin-right: 7px; }
 .comparison.note { text-align: left; margin-top: 28px; }
@@ -176,11 +227,8 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
 
 /* ---- smaller screens ---- */
 @media (max-width: 1000px) {
-  .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .total-card { grid-column: span 1; }
   .lower-grid { grid-template-columns: 1fr; }
   .sites-grid { grid-template-columns: 1fr; }
-  .platforms-week { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .topbar { flex-wrap: wrap; gap: 12px; }
   .privacy { margin-left: auto; }
 }
@@ -196,8 +244,6 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
   nav button { padding: 9px 5px; }
   .page-head { align-items: flex-start; flex-direction: column; margin-bottom: 17px; }
   main { padding-top: 23px; }
-  .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .total-card { grid-column: span 2; min-height: 125px; }
   .platform-card { padding: 13px 12px; min-height: 128px; }
   .platform-time { font-size: 20px; margin-top: 12px; }
   .platform-top { font-size: 12px; }
@@ -206,7 +252,6 @@ h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -0.02em; }
   .lower-grid, .report-top { grid-template-columns: 1fr; }
   .report-total .total-time { font-size: 35px; }
   .report-date { margin-bottom: 10px; }
-  .platforms-week { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .platforms-week .card { padding: 14px; }
   .platforms-week .platform-time { font-size: 19px; }
   .chart { --plot-h: 160px; gap: 4px; }

@@ -10,6 +10,28 @@ export const PLATFORM_NAMES = {
   facebook: "Facebook",
 };
 
+export const PLATFORM_DOMAINS = Object.freeze({
+  youtube: "youtube.com",
+  instagram: "instagram.com",
+  tiktok: "tiktok.com",
+  facebook: "facebook.com",
+});
+
+export const DOMAIN_TO_PLATFORM = Object.freeze({
+  "youtube.com": "youtube",
+  "www.youtube.com": "youtube",
+  "m.youtube.com": "youtube",
+  "youtu.be": "youtube",
+  "instagram.com": "instagram",
+  "www.instagram.com": "instagram",
+  "tiktok.com": "tiktok",
+  "www.tiktok.com": "tiktok",
+  "facebook.com": "facebook",
+  "www.facebook.com": "facebook",
+  "m.facebook.com": "facebook",
+  "web.facebook.com": "facebook",
+});
+
 // Generic shapes, not brand logos.
 export const PLATFORM_ICONS = { instagram: "◎", youtube: "▶", tiktok: "♪", facebook: "◈" };
 export const OTHER_ICON = "▦";
@@ -52,52 +74,218 @@ export function contentText(platform, content) {
   return words.map(([key, singular]) => countWord(content[key] ?? 0, singular)).join(" · ");
 }
 
+export const QUALIFYING_CARD_SECONDS = 5 * 60; // 300 seconds (5 minutes)
+
+const KNOWN_SITE_NAMES = {
+  "chatgpt.com": "ChatGPT",
+  "chatgpt": "ChatGPT",
+  "openai.com": "OpenAI",
+  "claude.ai": "Claude",
+  "claude": "Claude",
+  "anthropic.com": "Anthropic",
+  "w3schools.com": "W3Schools",
+  "w3schools": "W3Schools",
+  "github.com": "GitHub",
+  "github": "GitHub",
+  "stackoverflow.com": "Stack Overflow",
+  "stackoverflow": "Stack Overflow",
+  "reddit.com": "Reddit",
+  "reddit": "Reddit",
+  "google.com": "Google",
+  "google": "Google",
+};
+
+export function formatSiteName(domainOrName) {
+  if (!domainOrName) return "";
+  const key = domainOrName.toLowerCase().trim();
+  if (KNOWN_SITE_NAMES[key]) return KNOWN_SITE_NAMES[key];
+  return domainOrName.replace(/^www\./i, "");
+}
+
 /**
- * The agent's titles list of one platform (see dataSource.js), as `{ links }` to spread into its card, or `{}` when the agent sent
- * none (an older agent) so the card has no titles section at all. "Other sites" never has one.
+ * The agent's titles list of one platform or website (see dataSource.js), as `{ links }` to spread into its card, or `{}` when none.
  */
-function linksOf(links, platform) {
-  const found = Array.isArray(links) ? links.find((l) => l.platform === platform) : undefined;
+function linksOf(links, target) {
+  if (!Array.isArray(links) || !target) return {};
+  const t = target.toLowerCase();
+  const found = links.find((l) => {
+    const p = (l.platform || l.domain || l.name || "").toLowerCase();
+    return p === t || p === t.replace(/^www\./, "") || t === p.replace(/^www\./, "");
+  });
   return found ? { links: found } : {};
 }
 
-/** Cards for the platform row. Today's data already has the content per platform. */
+/** Cards for the top dashboard row. Only applications and websites with usage >= 5 minutes (300s) appear. */
 export function cardsFromToday(today) {
-  const cards = today.platforms.map((p) => ({
-    key: p.platform,
-    name: platformName(p.platform),
-    icon: PLATFORM_ICONS[p.platform] ?? OTHER_ICON,
-    seconds: p.seconds,
-    detail: contentText(p.platform, p.content),
-    content: p.content,
-    ...linksOf(today.links, p.platform),
-  }));
-  return [...cards, otherCard(today.otherSeconds)];
-}
+  const cards = [];
 
-/** Cards from a weekly or monthly report: the same cards, with the content picked out of the report's content list. */
-export function cardsFromReport(report) {
-  const cards = report.platforms.map((p) => {
-    const content = {};
-    for (const stat of report.content) {
-      const key = REPORT_CONTENT_KEY[`${stat.platform}/${stat.activityType}`];
-      if (stat.platform === p.platform && key) content[key] = (content[key] ?? 0) + stat.count;
+  // 1. Qualifying platforms (>= 5 minutes / >= 300 seconds)
+  for (const p of today.platforms ?? []) {
+    const sec = p.seconds ?? p.totalSeconds ?? 0;
+    if (sec >= QUALIFYING_CARD_SECONDS) {
+      cards.push({
+        key: p.platform,
+        name: platformName(p.platform),
+        icon: PLATFORM_ICONS[p.platform] ?? OTHER_ICON,
+        seconds: sec,
+        detail: contentText(p.platform, p.content),
+        content: p.content ?? {},
+        ...linksOf(today.links, p.platform),
+      });
     }
-    return {
-      key: p.platform,
-      name: platformName(p.platform),
-      icon: PLATFORM_ICONS[p.platform] ?? OTHER_ICON,
-      seconds: p.seconds,
-      detail: contentText(p.platform, content),
-      content,
-      ...linksOf(report.links, p.platform),
-    };
-  });
-  return [...cards, otherCard(report.otherSeconds)];
+  }
+
+  // 2. Qualifying individual websites (>= 5 minutes / >= 300 seconds)
+  const rawSites = Array.isArray(today.sites)
+    ? today.sites
+    : Array.isArray(today.sites?.sites)
+    ? today.sites.sites
+    : Array.isArray(today.websites)
+    ? today.websites
+    : [];
+
+  for (const s of rawSites) {
+    const sec = s.seconds ?? s.totalSeconds ?? 0;
+    if (s && sec >= QUALIFYING_CARD_SECONDS) {
+      const key = s.domain || s.key || s.name;
+      if (!cards.some((c) => c.key?.toLowerCase() === key?.toLowerCase())) {
+        cards.push({
+          key,
+          name: s.name || formatSiteName(key),
+          icon: PLATFORM_ICONS[key.toLowerCase()] ?? OTHER_ICON,
+          seconds: sec,
+          detail: s.detail ?? "",
+          content: s.content ?? {},
+          ...linksOf(today.links, key),
+        });
+      }
+    }
+  }
+
+  // 3. Dynamic descending sort by actual usage time
+  cards.sort((a, b) => b.seconds - a.seconds);
+  return cards;
 }
 
-function otherCard(seconds) {
-  return { key: "other", name: "Other sites", icon: OTHER_ICON, seconds, detail: "Combined time", content: {} };
+/**
+ * Resolves all sites and platforms that qualify for Quick Visits (< 300 seconds, and > 0 seconds).
+ * Universal rule: any website or platform with visit duration > 0 and < 300s appears in Quick Visits.
+ * Excludes visits with 0 seconds and visits >= 300 seconds (which appear in Main Cards).
+ * Deduplicates by domain and sorts descending by seconds.
+ */
+export function resolveQuickSites(sites, platforms) {
+  const result = [];
+  const existingDomains = new Set();
+
+  const rawSites = Array.isArray(sites)
+    ? sites
+    : Array.isArray(sites?.sites)
+    ? sites.sites
+    : [];
+
+  // 1. Existing ordinary sites from sites
+  for (const s of rawSites) {
+    if (!s) continue;
+    const sec = s.seconds ?? s.totalSeconds ?? 0;
+    const isQuick = sec > 0 && (s.quickVisit === true || (s.quickVisit === undefined && sec < QUALIFYING_CARD_SECONDS));
+    if (isQuick) {
+      const d = (s.domain || s.name || s.key || "").toLowerCase();
+      result.push(s);
+      if (d) existingDomains.add(d);
+    }
+  }
+
+  // 2. Sub-5-minute platform visits (1 to 299 seconds)
+  const rawPlatforms = Array.isArray(platforms)
+    ? platforms
+    : Array.isArray(sites?.platforms)
+    ? sites.platforms
+    : [];
+
+  for (const p of rawPlatforms) {
+    if (!p) continue;
+    const sec = p.seconds ?? p.totalSeconds ?? 0;
+    if (sec > 0 && sec < QUALIFYING_CARD_SECONDS) {
+      const platKey = (p.platform || p.name || "").toLowerCase();
+      const domain = PLATFORM_DOMAINS[platKey] ?? (platKey.includes(".") ? platKey : `${platKey}.com`);
+      if (!existingDomains.has(domain.toLowerCase())) {
+        existingDomains.add(domain.toLowerCase());
+        result.push({
+          domain,
+          seconds: sec,
+          quickVisit: true,
+          platform: platKey,
+          ...(p.links ? { links: p.links } : {}),
+        });
+      }
+    }
+  }
+
+  // Descending sort by duration, tie-break by domain
+  result.sort((a, b) => {
+    const secA = a.seconds ?? a.totalSeconds ?? 0;
+    const secB = b.seconds ?? b.totalSeconds ?? 0;
+    return secB - secA || (a.domain || "").localeCompare(b.domain || "");
+  });
+
+  return result;
+}
+
+/** Cards from a weekly or monthly report: only applications and websites with usage >= 5 minutes (300s) appear. */
+export function cardsFromReport(report) {
+  const cards = [];
+
+  // 1. Qualifying platforms (>= 5 minutes / >= 300 seconds)
+  for (const p of report.platforms ?? []) {
+    const sec = p.seconds ?? p.totalSeconds ?? 0;
+    if (sec >= QUALIFYING_CARD_SECONDS) {
+      const content = {};
+      for (const stat of report.content ?? []) {
+        const key = REPORT_CONTENT_KEY[`${stat.platform}/${stat.activityType}`];
+        if (stat.platform === p.platform && key) content[key] = (content[key] ?? 0) + stat.count;
+      }
+      cards.push({
+        key: p.platform,
+        name: platformName(p.platform),
+        icon: PLATFORM_ICONS[p.platform] ?? OTHER_ICON,
+        seconds: sec,
+        detail: contentText(p.platform, content),
+        content,
+        ...linksOf(report.links, p.platform),
+      });
+    }
+  }
+
+  // 2. Qualifying individual websites (>= 5 minutes / >= 300 seconds)
+  const rawSites = Array.isArray(report.sites)
+    ? report.sites
+    : Array.isArray(report.sites?.sites)
+    ? report.sites.sites
+    : Array.isArray(report.websites)
+    ? report.websites
+    : [];
+
+  for (const s of rawSites) {
+    const sec = s.seconds ?? s.totalSeconds ?? 0;
+    if (s && sec >= QUALIFYING_CARD_SECONDS) {
+      const key = s.domain || s.key || s.name;
+      if (!cards.some((c) => c.key?.toLowerCase() === key?.toLowerCase())) {
+        cards.push({
+          key,
+          name: s.name || formatSiteName(key),
+          icon: PLATFORM_ICONS[key.toLowerCase()] ?? OTHER_ICON,
+          seconds: sec,
+          detail: s.detail ?? "",
+          content: s.content ?? {},
+          ...linksOf(report.links, key),
+        });
+      }
+    }
+  }
+
+  // 3. Dynamic descending sort by actual usage time
+  cards.sort((a, b) => b.seconds - a.seconds);
+  return cards;
 }
 
 /** All content counted on the cards (reels, shorts and videos together). */

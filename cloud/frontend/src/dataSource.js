@@ -102,15 +102,41 @@ const list = (v) => {
 
 const MAX_TITLE_CHARS = 200;
 const MAX_DOMAIN_CHARS = 120;
-const MAX_ITEMS = 50; // the agent lists 10 per platform
+const MAX_ITEMS = 50; // the agent lists up to 50 per platform
+const MAX_PLATFORMS = 100; // the 4 platforms plus website links
 const MAX_SITES = 300; // the agent lists 100
+const MAX_URL_CHARS = 2048;
 // Control characters, zero-width characters and the text-direction overrides (which can make text read in another order).
-const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 
 /** Plain, short, single-line text; "" for anything that is not a string. */
 function cleanText(value, max) {
   if (typeof value !== "string") return "";
   return [...value.replace(UNSAFE_TEXT, " ").replace(/\s+/g, " ").trim()].slice(0, max).join("");
+}
+
+/**
+ * Validates and normalises a URL from the agent. Returns the safe URL string, or null when the URL
+ * is absent, non-HTTP(S), contains masked segments (*), carries credentials, or is otherwise unsafe.
+ * Query strings and fragments are stripped defensively here as well.
+ */
+export function parseItemUrl(raw) {
+  if (typeof raw !== "string" || raw.length === 0) return null;
+  // Must be http or https only
+  if (!/^https?:\/\//i.test(raw)) return null;
+  // Must not contain masked segments
+  if (raw.includes("*")) return null;
+  try {
+    const u = new URL(raw);
+    // Reject non-HTTP(S) schemes (redundant but defensive)
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    // Reject URLs with embedded credentials
+    if (u.username || u.password) return null;
+    // Return origin + path only (strips any remaining query/fragment)
+    return (u.origin + u.pathname).slice(0, MAX_URL_CHARS);
+  } catch {
+    return null;
+  }
 }
 
 const plainSeconds = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
@@ -126,7 +152,7 @@ function parseRemainder(raw) {
 function parseLinks(raw) {
   if (!Array.isArray(raw)) return null;
   const platforms = [];
-  for (const entry of raw.slice(0, 8)) {
+  for (const entry of raw.slice(0, MAX_PLATFORMS)) {
     const platform = cleanText(isObject(entry) ? entry.platform : "", 30).toLowerCase();
     if (!platform || platforms.some((p) => p.platform === platform)) continue;
     const items = [];
@@ -135,7 +161,14 @@ function parseLinks(raw) {
       const title = cleanText(item.title, MAX_TITLE_CHARS);
       const itemSeconds = plainSeconds(item.seconds);
       if (!title || itemSeconds === null || !isCount(item.visits)) continue;
-      items.push({ title, activityType: cleanText(item.activityType, 30), seconds: itemSeconds, visits: item.visits });
+      const url = parseItemUrl(item.url);
+      items.push({
+        title,
+        activityType: cleanText(item.activityType, 30),
+        seconds: itemSeconds,
+        visits: item.visits,
+        ...(url ? { url } : {}),
+      });
     }
     platforms.push({ platform, items, untitled: parseRemainder(entry.untitled), notListed: parseRemainder(entry.notListed) });
   }
@@ -150,7 +183,11 @@ function parseSites(raw) {
     const domain = cleanText(site.domain, MAX_DOMAIN_CHARS);
     const siteSeconds = plainSeconds(site.seconds);
     if (!domain || siteSeconds === null) continue;
-    sites.push({ domain, seconds: siteSeconds, quickVisit: site.quickVisit === true }); // the agent decides what is quick
+    const item = { domain, seconds: siteSeconds, quickVisit: site.quickVisit === true };
+    if (typeof site.url === "string") item.url = site.url;
+    if (Array.isArray(site.urls)) item.urls = site.urls;
+    if (site.links) item.links = site.links;
+    sites.push(item); // the agent decides what is quick
   }
   const flagged = sites.filter((s) => s.quickVisit);
   const rest = isObject(raw.notListed) ? raw.notListed : {};
