@@ -10,7 +10,7 @@ namespace Dla.Agent.Storage;
 /// </summary>
 public sealed record TimelineEntry(
     string Id, long StartMs, long EndMs, string? SessionId, string? Platform, string? ActivityType, int ContentCount,
-    string? Domain, string Raw, string? Title = null)
+    string? Domain, string Raw, string? Title = null, string? Url = null)
 {
     public DateTimeOffset Start => DateTimeOffset.FromUnixTimeMilliseconds(StartMs);
     public DateTimeOffset End => DateTimeOffset.FromUnixTimeMilliseconds(EndMs);
@@ -128,8 +128,11 @@ public sealed class UnifiedTimeline
             if (!Time(st, out var start) || !Time(en, out var end) || end < start) return false;
 
             var count = r.TryGetProperty("content_count", out var cc) && cc.ValueKind == JsonValueKind.Number && cc.TryGetInt32(out var n) ? n : 0;
+            var title = S("title");
+            if (string.IsNullOrWhiteSpace(title)) title = S("media_title");
+            var url = S("url");
             entry = new TimelineEntry(id, start.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds(), S("session_id"), S("platform"),
-                S("activity_type"), count, S("domain"), line, S("title"));
+                S("activity_type"), count, S("domain"), line, title, url);
             return true;
         }
         catch (JsonException)

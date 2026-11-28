@@ -388,3 +388,30 @@ test("isHiddenSite is a hook that returns false for now", () => {
   assert.equal(isHiddenSite(null), false);
   assert.equal(isHiddenSite(), false);
 });
+
+// ---- social platform content URL preservation -----------------------------------------------------------------------
+
+test("Instagram public reel, post and tv codes are preserved without query params", () => {
+  check("https://www.instagram.com/reel/C8aBcDeFgHi/?igsh=abcdef#top", "https://www.instagram.com/reel/C8aBcDeFgHi");
+  check("https://www.instagram.com/reels/C8aBcDeFgHi/", "https://www.instagram.com/reels/C8aBcDeFgHi");
+  check("https://www.instagram.com/p/C8aBcDeFgHi/?utm_source=ig", "https://www.instagram.com/p/C8aBcDeFgHi");
+  check("https://www.instagram.com/tv/C8aBcDeFgHi/", "https://www.instagram.com/tv/C8aBcDeFgHi");
+  check("https://www.instagram.com/alice/reel/C8aBcDeFgHi/", "https://www.instagram.com/alice/reel/C8aBcDeFgHi");
+  // Private messages or secret paths remain masked
+  check("https://www.instagram.com/direct/t/340282366841710300/", "https://www.instagram.com/direct/t/*");
+});
+
+test("TikTok public video and photo IDs are preserved without query params", () => {
+  check("https://www.tiktok.com/@alice/video/7123456789012345678?is_from_webapp=1", "https://www.tiktok.com/@alice/video/7123456789012345678");
+  check("https://www.tiktok.com/@bob/photo/7123456789012345678", "https://www.tiktok.com/@bob/photo/7123456789012345678");
+  check("https://www.tiktok.com/v/7123456789012345678", "https://www.tiktok.com/v/7123456789012345678");
+});
+
+test("Facebook public reel, watch, video, and post URLs are preserved safely", () => {
+  check("https://www.facebook.com/reel/123456789012345/?mibextid=abc", "https://www.facebook.com/reel/123456789012345");
+  check("https://www.facebook.com/reels/123456789012345/", "https://www.facebook.com/reels/123456789012345");
+  check("https://www.facebook.com/watch", "https://www.facebook.com/watch");
+  check("https://www.facebook.com/watch/?v=123456789012345&ref=sharing", "https://www.facebook.com/watch");
+  check("https://www.facebook.com/page/videos/123456789012345/", "https://www.facebook.com/page/videos/123456789012345");
+  check("https://www.facebook.com/user/posts/123456789012345/", "https://www.facebook.com/user/posts/123456789012345");
+});

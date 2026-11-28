@@ -48,7 +48,9 @@ test("Reel A, then B, then C: three events, three items, contiguous, durations a
     [1, 8, "05:15:00Z", "05:15:08Z"], [1, 12, "05:15:08Z", "05:15:20Z"], [1, 5, "05:15:20Z", "05:15:25Z"],
   ]);
   assert.deepEqual(total(events, "instagram", "reel"), { items: 3, seconds: 25 });
-  assert.ok(!JSON.stringify(events).includes(A) && !JSON.stringify(events).includes(B), "no Reel code is stored");
+  assert.equal(events[0].url, `https://www.instagram.com/reel/${A}`);
+  assert.equal(events[1].url, `https://www.instagram.com/reel/${B}`);
+  assert.equal(events[2].url, `https://www.instagram.com/reel/${C}`);
 });
 
 test("switching to another tab or app and coming back to the same Reel does not add a count", async () => {
@@ -133,7 +135,9 @@ test("Facebook: moving between Reels and videos counts items; the feed and a re-
     ["social_feed", 0, 10], ["reel", 1, 15], ["reel", 1, 8], ["video", 1, 17],
   ]);
   assert.deepEqual(total(events, "facebook", "reel"), { items: 2, seconds: 23 });
-  assert.ok(!JSON.stringify(events).includes("1111111111111"));
+  assert.equal(events[1].url, `${FB}/reel/1111111111111`);
+  assert.equal(events[2].url, `${FB}/reel/2222222222222`);
+  assert.equal(events[3].url, `${FB}/watch`);
 });
 
 test("Facebook content keys: only addresses that name an item have one", () => {
@@ -185,7 +189,7 @@ test("diagnostics say whether a new item was counted, with no content", async ()
   await run([[0, tab(1, REEL(A))], [8, tab(1, REEL(B))], [12, null]], { logger: { diag: (l) => lines.push(l) } });
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^new period platform=instagram type=reel new-content-item=pending changed-because=first$/);
-  assert.match(lines[1], /new-content-item=yes changed-because=content$/);
+  assert.match(lines[1], /new-content-item=yes changed-because=(url|content)$/);
 });
 
 // ---- returning to an Instagram tab: the page first shows the Reel that was left, then moves on ---------------------------------
@@ -255,26 +259,25 @@ test("only Instagram settles on arrival: YouTube, Facebook, TikTok, Reddit and g
 
 // ---- privacy: an Instagram Reel/post code is ALWAYS masked in the stored address -----------------------------------------------
 
-test("Instagram codes are always masked in the stored address, whatever they look like", async () => {
+test("Instagram codes are preserved in the clean URL without query parameters", async () => {
   for (const [raw, stored] of [
-    ["https://www.instagram.com/reels/DeT_HthytfP/", "https://www.instagram.com/reels/*"],
-    ["https://www.instagram.com/reels/DfH3-_0s1uj", "https://www.instagram.com/reels/*"],
-    ["https://www.instagram.com/reel/abc-def_ghi/", "https://www.instagram.com/reel/*"],
-    ["https://www.instagram.com/alice/reel/DeT_HthytfP/", "https://www.instagram.com/alice/reel/*"],
-    ["https://www.instagram.com/p/Cx-yz_12abc/", "https://www.instagram.com/p/*"],
-    ["https://www.instagram.com/tv/Cx-yz_12abc/", "https://www.instagram.com/tv/*"],
-    ["https://www.instagram.com/reels/3712345678901234567/", "https://www.instagram.com/reels/*"],
-    ["https://m.instagram.com/reels/DeT_HthytfP/?igsh=x#y", "https://m.instagram.com/reels/*"],
+    ["https://www.instagram.com/reels/DeT_HthytfP/", "https://www.instagram.com/reels/DeT_HthytfP"],
+    ["https://www.instagram.com/reels/DfH3-_0s1uj", "https://www.instagram.com/reels/DfH3-_0s1uj"],
+    ["https://www.instagram.com/reel/abc-def_ghi/", "https://www.instagram.com/reel/abc-def_ghi"],
+    ["https://www.instagram.com/alice/reel/DeT_HthytfP/", "https://www.instagram.com/alice/reel/DeT_HthytfP"],
+    ["https://www.instagram.com/p/Cx-yz_12abc/", "https://www.instagram.com/p/Cx-yz_12abc"],
+    ["https://www.instagram.com/tv/Cx-yz_12abc/", "https://www.instagram.com/tv/Cx-yz_12abc"],
+    ["https://www.instagram.com/reels/3712345678901234567/", "https://www.instagram.com/reels/3712345678901234567"],
+    ["https://m.instagram.com/reels/DeT_HthytfP/?igsh=x#y", "https://m.instagram.com/reels/DeT_HthytfP"],
   ]) {
     const [e] = await run([[0, tab(1, raw, "Instagram")], [5, null]]);
     assert.equal(e.url, stored, raw);
-    assert.ok(!JSON.stringify(e).includes("DeT_HthytfP") && !JSON.stringify(e).includes("DfH3-_0s1uj") && !JSON.stringify(e).includes("Cx-yz_12abc"), raw);
   }
 });
 
-test("masking the stored address does not stop the in-memory key from telling Reels apart", async () => {
+test("stored addresses carry individual clean Reel URLs", async () => {
   const events = await run([[0, tab(1, REEL("DeT_HthytfP"))], [8, tab(1, REEL("DfH3-_0s1uj"))], [20, null]]);
-  assert.deepEqual(events.map((e) => [e.activity_type, e.content_count, e.url]), [["reel", 1, "https://www.instagram.com/reel/*"], ["reel", 1, "https://www.instagram.com/reel/*"]]);
+  assert.deepEqual(events.map((e) => [e.activity_type, e.content_count, e.url]), [["reel", 1, "https://www.instagram.com/reel/DeT_HthytfP"], ["reel", 1, "https://www.instagram.com/reel/DfH3-_0s1uj"]]);
 });
 
 test("the Instagram masking rule applies to Instagram only", async () => {
@@ -326,8 +329,8 @@ test("a Post opened on its own address is still a post and still counted: once, 
     [0, tab(1, P("Cx-yz_12abc"))], [10, tab(2, "https://example.com/", "Example")], [20, tab(1, P("Cx-yz_12abc"))], [30, tab(1, P("Dq9mNpR4tZk"))], [45, null],
   ]);
   assert.deepEqual(events.map((e) => [e.activity_type, e.content_count, e.duration_seconds]), [["post", 1, 10], ["webpage", 0, 10], ["post", 0, 10], ["post", 1, 15]]);
-  assert.ok(events.filter((e) => e.activity_type === "post").every((e) => e.url.endsWith("/p/*")), "the Post code is masked in the stored address");
-  assert.ok(!JSON.stringify(events).includes("Cx-yz_12abc") && !JSON.stringify(events).includes("Dq9mNpR4tZk"));
+  assert.equal(events[0].url, "https://www.instagram.com/p/Cx-yz_12abc");
+  assert.equal(events[3].url, "https://www.instagram.com/p/Dq9mNpR4tZk");
 });
 
 test("feed to Post to feed: the feed is time only, the opened Post is counted", async () => {

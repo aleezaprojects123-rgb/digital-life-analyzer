@@ -6,8 +6,9 @@ namespace Dla.Agent.Reports;
 /// One piece of content (a video, Short, Reel ...) as far as its tab title can tell: the same platform, kind and title is one item.
 /// <see cref="Seconds"/> is the watching time inside the report period (a part of the platform's content time, never added on top).
 /// <see cref="Visits"/> is the sum of content_count of the events that started in the period, so it agrees with the report's content counts.
+/// <see cref="Url"/> is the sanitized page URL (null when masked, unavailable, or suppressed for privacy).
 /// </summary>
-public sealed record LinkItem(string Title, string ActivityType, double Seconds, int Visits);
+public sealed record LinkItem(string Title, string ActivityType, double Seconds, int Visits, string? Url = null);
 
 /// <summary>The items a list leaves out (beyond the top ones): how many, and their seconds and visits. Nothing is lost, so every list still adds up.</summary>
 public sealed record LinkRemainder(int Items, double Seconds, int Visits);

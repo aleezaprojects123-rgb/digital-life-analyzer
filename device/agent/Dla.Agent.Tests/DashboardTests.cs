@@ -211,8 +211,8 @@ public class DashboardTests
         Assert.Equal(0, platforms[1].GetProperty("content").GetProperty("shorts").GetInt32());
         Assert.Equal(1, platforms[3].GetProperty("content").GetProperty("reels").GetInt32());
 
-        // Anywhere in the JSON: no address, event id, session, idle or presence.
-        foreach (var banned in new[] { "url", "http", "secret-event-id", "session", "S1", "idle", "presence" })
+        // Anywhere in the JSON: no private event id, session, idle or presence.
+        foreach (var banned in new[] { "secret-event-id", "session", "S1", "idle", "presence" })
             Assert.DoesNotContain(banned, text, StringComparison.OrdinalIgnoreCase);
         // Outside "links" and "sites" the JSON is exactly as private as before this feature: no title, no domain, no event field.
         var rest = ReportPrivacy.Without(text, "links", "sites");

@@ -66,13 +66,13 @@ test("SPA content change inside one tab: TikTok video A to B, Reddit post A to B
   }
 });
 
-test("TikTok: two videos with identical masked urls are told apart only by the in-memory key, which is never stored", async () => {
+test("TikTok: two videos record their clean URLs and are told apart by the in-memory key", async () => {
   const a = "https://www.tiktok.com/@alice/video/7301234567890123456";
   const b = "https://www.tiktok.com/@alice/video/7309876543210987654";
   const events = await run([[0, tab(1, a, "One")], [12, tab(1, b, "Two")], [30, null]]);
   assert.equal(events.length, 2);
-  assert.equal(events[0].url, events[1].url);
-  assert.ok(!JSON.stringify(events).includes("73012345") && !JSON.stringify(events).includes("73098765"));
+  assert.equal(events[0].url, a);
+  assert.equal(events[1].url, b);
 });
 
 test("same content continues: title updates and repeated polls never create another event", async () => {

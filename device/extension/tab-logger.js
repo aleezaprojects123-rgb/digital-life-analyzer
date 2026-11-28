@@ -31,6 +31,12 @@ export function makeTitle(rawTitle, { masked, host }, sensitiveHost = hasSensiti
   return [...cleaned].slice(0, MAX_TITLE_CHARS).join("");
 }
 
+/** True if this is a ChatGPT conversation page whose title is safe to keep even though the URL path was masked. */
+export function isChatGptConversation(domain, host, url) {
+  if (domain !== "chatgpt.com" && host !== "chat.openai.com") return false;
+  return typeof url === "string" && (url.includes("/c/") || url.endsWith("/c/*"));
+}
+
 export class TabLogger {
   /**
    * @param {object} deps
@@ -183,8 +189,9 @@ export class TabLogger {
     // Which content item this is (Reel, video, post), read from the real address by the platform adapter. Memory only: it is
     // never put into an event. null = no reliable identity, so the logger neither splits nor counts on a guess.
     const key = contentKey(snapshot.url);
-    // A masked Shorts/watch id is a public video id, so the video title is still allowed. Everything else masked stays untitled.
-    const masked = cleaned.masked && !isPublicVideoPage(snapshot.url);
+    // A masked document ID on document hosts keeps the title private. For all other websites (webpages, articles, etc.),
+    // safe tab titles are preserved even when the URL was masked (UUIDs/numeric IDs are already masked in cleaned.url).
+    const masked = cleaned.masked && activity.activity_type === "document";
     return { tabId: snapshot.tabId, url: cleaned.url, host, domain, masked, key, rawTitle: activity.rawTitle, platform: activity.platform, activityType: activity.activity_type, settleMs: activity.settleMs ?? 0 };
   }
 

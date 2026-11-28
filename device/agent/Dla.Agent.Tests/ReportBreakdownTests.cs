@@ -27,6 +27,7 @@ public class ReportBreakdownTests
 {
     private static readonly TimeZoneInfo Utc = TimeZoneInfo.Utc;
     private static readonly DateOnly Monday = new(2026, 10, 26);
+    private const string YtWatch = "https://www.youtube.com/watch";
 
     private static ActivityReport Week(params string[] events) => ReportGenerator.Build(ReportPeriod.Week(Monday, Utc), events, Monday);
     private static PlatformLinks L(ActivityReport r, string platform) => r.Links.Single(l => l.Platform == platform);
@@ -72,7 +73,7 @@ public class ReportBreakdownTests
             Ev("v", At(27, 9), 100, "youtube", "video", 1, title: "Same Title"),
             Ev("s", At(27, 10), 40, "youtube", "short_video", 1, title: "Same Title"));
 
-        Assert.Equal([new LinkItem("Same Title", "video", 100, 1), new LinkItem("Same Title", "short_video", 40, 1)], L(r, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Same Title", "video", 100, 1, YtWatch), new LinkItem("Same Title", "short_video", 40, 1)], L(r, "youtube").Items.ToArray());
     }
 
     [Fact]
@@ -84,7 +85,7 @@ public class ReportBreakdownTests
             Ev("c", At(27, 11), 10, "youtube", "video", 1, title: "(12)   Funny Cat"),
             Ev("d", At(27, 12), 10, "youtube", "video", 1, title: "(7)Funny Cat"));
 
-        Assert.Equal([new LinkItem("Funny Cat", "video", 40, 4)], L(r, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Funny Cat", "video", 40, 4, YtWatch)], L(r, "youtube").Items.ToArray());
     }
 
     [Fact]
@@ -109,7 +110,7 @@ public class ReportBreakdownTests
             Ev("b", At(27, 10), 10, "youtube", "video", 1, title: "  Funny Cat"),
             Ev("c", At(27, 11), 10, "youtube", "video", 1, title: "funny cat"));
 
-        Assert.Equal([new LinkItem("Funny Cat", "video", 20, 2), new LinkItem("funny cat", "video", 10, 1)], L(r, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Funny Cat", "video", 20, 2, YtWatch), new LinkItem("funny cat", "video", 10, 1, YtWatch)], L(r, "youtube").Items.ToArray());
     }
 
     [Theory]
@@ -135,7 +136,7 @@ public class ReportBreakdownTests
     public void Another_platforms_name_is_a_real_title()
     {
         var r = Week(Ev("a", At(27, 9), 60, "youtube", "video", 1, title: "Instagram"));
-        Assert.Equal([new LinkItem("Instagram", "video", 60, 1)], L(r, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Instagram", "video", 60, 1, YtWatch)], L(r, "youtube").Items.ToArray());
     }
 
     [Fact]
@@ -173,17 +174,18 @@ public class ReportBreakdownTests
     }
 
     [Fact]
-    public void Only_the_top_10_items_of_a_platform_are_listed_and_the_rest_are_summed_in_not_listed()
+    public void Only_the_top_items_up_to_the_cap_of_a_platform_are_listed_and_the_rest_are_summed_in_not_listed()
     {
-        // 12 titles with 200, 190, ... 90 seconds (T01 is the biggest), one visit each
-        var events = Enumerable.Range(1, 12).Select(i => Ev($"e{i}", At(27, 8) + TimeSpan.FromMinutes(i * 10), 210 - i * 10, "tiktok", "short_video", 1, title: $"T{i:00}")).ToArray();
+        // 55 titles with 590, 580, ... 50 seconds (T01 is the biggest), one visit each
+        // Events spaced 11 minutes apart so none overlap (max duration 590s < 660s spacing)
+        var events = Enumerable.Range(1, 55).Select(i => Ev($"e{i}", At(27, 8) + TimeSpan.FromMinutes(i * 11), 600 - i * 10, "tiktok", "short_video", 1, title: $"T{i:00}")).ToArray();
         var r = Week(events);
 
         var links = L(r, "tiktok");
         Assert.Equal(ReportGenerator.MaxItemsPerPlatform, links.Items.Count);
-        Assert.Equal(Enumerable.Range(1, 10).Select(i => $"T{i:00}").ToArray(), links.Items.Select(i => i.Title).ToArray());
-        Assert.Equal(new LinkRemainder(2, 100 + 90, 2), links.NotListed);       // T11 = 100 s, T12 = 90 s
-        Assert.Equal((r.ContentStat("tiktok", "short_video").WatchSeconds, 12), Sum(links));
+        Assert.Equal(Enumerable.Range(1, ReportGenerator.MaxItemsPerPlatform).Select(i => $"T{i:00}").ToArray(), links.Items.Select(i => i.Title).ToArray());
+        Assert.Equal(new LinkRemainder(5, 90 + 80 + 70 + 60 + 50, 5), links.NotListed);  // T51=90s, T52=80s, T53=70s, T54=60s, T55=50s
+        Assert.Equal((r.ContentStat("tiktok", "short_video").WatchSeconds, 55), Sum(links));
     }
 
     [Fact]
@@ -205,7 +207,7 @@ public class ReportBreakdownTests
         // the contract says 0 or 1, but the store accepts any whole number and the report's own rule is "the sum of content_count"
         var r = Week(Ev("a", At(27, 9), 60, "youtube", "video", 3, title: "Triple"), Ev("b", At(27, 10), 60, "youtube", "video", 2, title: "Triple"));
 
-        Assert.Equal([new LinkItem("Triple", "video", 120, 5)], L(r, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Triple", "video", 120, 5, YtWatch)], L(r, "youtube").Items.ToArray());
         Assert.Equal(5, r.ContentStat("youtube", "video").Count);
     }
 
@@ -219,7 +221,7 @@ public class ReportBreakdownTests
             Ev("v", At(27, 11), 60, "youtube", "video", 1, title: "Real Video"));
 
         var youtube = L(r, "youtube");
-        Assert.Equal([new LinkItem("Real Video", "video", 60, 1)], youtube.Items.ToArray());
+        Assert.Equal([new LinkItem("Real Video", "video", 60, 1, YtWatch)], youtube.Items.ToArray());
         Assert.Equal(new UntitledLinks(0, 0), youtube.Untitled);
         Assert.Equal(new UntitledLinks(0, 0), L(r, "instagram").Untitled);
         Assert.Empty(L(r, "instagram").Items);
@@ -289,8 +291,8 @@ public class ReportBreakdownTests
         var october = ReportGenerator.Build(ReportPeriod.Month(2026, 10, Utc), [line], new DateOnly(2026, 11, 1));
         var november = ReportGenerator.Build(ReportPeriod.Month(2026, 11, Utc), [line], new DateOnly(2026, 11, 1));
 
-        Assert.Equal([new LinkItem("Month End", "video", 300, 1)], L(october, "youtube").Items.ToArray());
-        Assert.Equal([new LinkItem("Month End", "video", 300, 0)], L(november, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Month End", "video", 300, 1, YtWatch)], L(october, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Month End", "video", 300, 0, YtWatch)], L(november, "youtube").Items.ToArray());
     }
 
     [Fact]
@@ -311,7 +313,7 @@ public class ReportBreakdownTests
     public void A_zero_length_event_keeps_its_visit_and_adds_no_time()
     {
         var r = Week(Ev("z", At(27, 9), 0, "youtube", "video", 1, title: "Blink"));
-        Assert.Equal([new LinkItem("Blink", "video", 0, 1)], L(r, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Blink", "video", 0, 1, YtWatch)], L(r, "youtube").Items.ToArray());
     }
 
     [Fact]
@@ -322,19 +324,37 @@ public class ReportBreakdownTests
             Ev("v1", At(27, 9), 100, "youtube", "video", 1, url: "https://www.youtube.com/watch", title: "Episode"),
             Ev("v2", At(27, 10), 100, "youtube", "video", 1, url: "https://www.youtube.com/watch", title: "Episode"));
 
-        Assert.Equal([new LinkItem("Episode", "video", 200, 2)], L(r, "youtube").Items.ToArray());
+        Assert.Equal([new LinkItem("Episode", "video", 200, 2, YtWatch)], L(r, "youtube").Items.ToArray());
     }
 
     [Fact]
     public void Other_platforms_never_get_items_and_the_platform_name_in_any_letter_case_still_counts()
     {
         var r = Week(
-            Ev("r", At(27, 9), 60, "reddit", "post", 1, title: "A post"),
-            Ev("u", At(27, 10), 60, title: "Some page"),
-            Ev("up", At(27, 11), 60, "Instagram", "reel", 1, title: "Upper Platform"));
+            Ev("r", At(27, 9), 60, "reddit", "post", 1, title: "A post", domain: ""),
+            Ev("u", At(27, 10), 60, title: "Some page", domain: ""),
+            Ev("up", At(27, 11), 60, "Instagram", "reel", 1, title: "Upper Platform", domain: ""));
 
         Assert.Equal(["Upper Platform"], L(r, "instagram").Items.Select(i => i.Title).ToArray());
         Assert.Equal(0, r.Links.Where(l => l.Platform != "instagram").Sum(l => l.Items.Count + l.Untitled.Visits + l.NotListed.Items));
+    }
+
+    [Fact]
+    public void Website_navigation_events_count_as_visits_for_each_page_title()
+    {
+        var r = Week(
+            Ev("w1", At(27, 9), 100, domain: "w3schools.com", title: "PHP Tutorial"),
+            Ev("w2", At(27, 10), 200, domain: "w3schools.com", title: "PHP Tutorial"),
+            Ev("w3", At(27, 11), 50, domain: "w3schools.com", title: "HTML Tutorial"));
+
+        var w3 = r.Links.Single(l => l.Platform == "w3schools.com");
+        Assert.Equal(2, w3.Items.Count);
+        var php = w3.Items.Single(i => i.Title == "PHP Tutorial");
+        Assert.Equal(300, php.Seconds);
+        Assert.Equal(2, php.Visits); // 2 recorded navigation events = 2 visits
+        var html = w3.Items.Single(i => i.Title == "HTML Tutorial");
+        Assert.Equal(50, html.Seconds);
+        Assert.Equal(1, html.Visits); // 1 recorded navigation event = 1 visit
     }
 
     [Fact]
@@ -507,7 +527,7 @@ public class ReportBreakdownTests
         Assert.Equal(["kind", "firstDay", "lastDay", "timeZoneId", "totalSeconds", "platforms", "otherPlatformsSeconds", "content", "days", "status", "weeks", "links", "sites"], Names(root));
         var youtube = root.GetProperty("links")[1];
         Assert.Equal(["platform", "items", "untitled", "notListed"], Names(youtube));
-        Assert.Equal(["title", "activityType", "seconds", "visits"], Names(youtube.GetProperty("items")[0]));
+        Assert.Equal(["title", "activityType", "seconds", "visits", "url"], Names(youtube.GetProperty("items")[0]));
         Assert.Equal(["seconds", "visits"], Names(youtube.GetProperty("untitled")));
         Assert.Equal(["items", "seconds", "visits"], Names(youtube.GetProperty("notListed")));
         var sites = root.GetProperty("sites");
@@ -536,7 +556,7 @@ public class ReportBreakdownTests
 
         Assert.Equal(ReportJson.Serialize(pure), ReportJson.Serialize(fromStore));
         var items = L(fromStore, "youtube").Items;
-        Assert.Contains(new LinkItem("Stored Video", "video", 100, 1), items);
+        Assert.Contains(new LinkItem("Stored Video", "video", 100, 1, YtWatch), items);
         Assert.Contains(items, i => i.Title == new string('q', 120));
         Assert.Equal([new SiteTime("stored.example.org", 250, true)], fromStore.Sites.Sites.ToArray());
     }
@@ -569,5 +589,102 @@ public class ReportBreakdownTests
         }
         Assert.Contains("Route Video", Get("/reports/weekly/current"));
         Assert.Contains("route.example.org", Get("/reports/weekly/current"));
+    }
+
+    [Fact]
+    public void A_safe_unmasked_url_appears_on_the_link_item()
+    {
+        var r = Week(Ev("a", At(27, 9), 100, domain: "docs.example.org", 
+            title: "API Reference", url: "https://docs.example.org/api/v2/reference"));
+        var item = Assert.Single(r.Links.Single(l => l.Platform == "docs.example.org").Items);
+        Assert.Equal("API Reference", item.Title);
+        Assert.Equal("https://docs.example.org/api/v2/reference", item.Url);
+    }
+
+    [Fact]
+    public void A_masked_url_containing_star_produces_no_clickable_url_on_the_item()
+    {
+        var r = Week(Ev("a", At(27, 9), 100, "instagram", "reel", 1, 
+            url: "https://www.instagram.com/reels/*", title: "Funny Reel"));
+        // chatgpt conversation with masked url
+        var r2 = Week(Ev("b", At(27, 10), 100, domain: "chatgpt.com", 
+            title: "React hooks", url: "https://chatgpt.com/c/*"));
+        var item2 = Assert.Single(r2.Links.Single(l => l.Platform == "chatgpt.com").Items);
+        Assert.Equal("React hooks", item2.Title);
+        Assert.Null(item2.Url);
+    }
+
+    [Fact]
+    public void A_null_or_empty_url_produces_no_url_on_the_item()
+    {
+        var r = Week(Ev("a", At(27, 9), 100, domain: "w3schools.com", 
+            title: "JS Arrays", url: ""));
+        var item = Assert.Single(r.Links.Single(l => l.Platform == "w3schools.com").Items);
+        Assert.Null(item.Url);
+    }
+
+    [Fact]
+    public void Unsafe_schemes_or_credentials_produce_no_url_on_the_item()
+    {
+        var r1 = Week(Ev("a", At(27, 9), 100, domain: "bad.example.org", 
+            title: "XSS", url: "javascript:alert(1)"));
+        var item1 = Assert.Single(r1.Links.Single(l => l.Platform == "bad.example.org").Items);
+        Assert.Null(item1.Url);
+
+        var r2 = Week(Ev("b", At(27, 10), 100, domain: "bad.example.org", 
+            title: "Creds", url: "https://user:pass@bad.example.org/page"));
+        var item2 = Assert.Single(r2.Links.Single(l => l.Platform == "bad.example.org").Items);
+        Assert.Null(item2.Url);
+    }
+
+    [Fact]
+    public void When_multiple_events_share_a_title_the_url_from_the_longest_event_wins()
+    {
+        var r = Week(
+            Ev("a", At(27, 9), 300, domain: "docs.example.org", 
+               title: "Getting Started", url: "https://docs.example.org/getting-started"),
+            Ev("b", At(27, 10), 100, domain: "docs.example.org", 
+               title: "Getting Started", url: "https://docs.example.org/getting-started/intro"));
+        var item = Assert.Single(r.Links.Single(l => l.Platform == "docs.example.org").Items);
+        Assert.Equal("https://docs.example.org/getting-started", item.Url);
+    }
+
+    [Fact]
+    public void Website_links_url_field_appears_in_json()
+    {
+        var r = Week(Ev("a", At(27, 9), 100, domain: "docs.example.org", 
+            title: "API Reference", url: "https://docs.example.org/api"));
+        var json = JsonDocument.Parse(ReportJson.Serialize(r)).RootElement;
+        var webLinks = json.GetProperty("links").EnumerateArray()
+            .First(l => l.GetProperty("platform").GetString() == "docs.example.org");
+        var item = webLinks.GetProperty("items")[0];
+        Assert.Equal("https://docs.example.org/api", item.GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public void Social_content_urls_appear_on_items_for_instagram_tiktok_and_facebook()
+    {
+        var r = Week(
+            Ev("ig", At(27, 9), 120, "instagram", "reel", 1, url: "https://www.instagram.com/reel/C8aBcDeFgHi"),
+            Ev("tt", At(27, 10), 90, "tiktok", "short_video", 1, url: "https://www.tiktok.com/@alice/video/7301234567890123456"),
+            Ev("fb", At(27, 11), 60, "facebook", "reel", 1, url: "https://www.facebook.com/reel/123456789012345"));
+
+        var igItem = Assert.Single(L(r, "instagram").Items);
+        Assert.Equal("Reel C8aBcDeFgHi", igItem.Title);
+        Assert.Equal("https://www.instagram.com/reel/C8aBcDeFgHi", igItem.Url);
+        Assert.Equal(120, igItem.Seconds);
+        Assert.Equal(1, igItem.Visits);
+
+        var ttItem = Assert.Single(L(r, "tiktok").Items);
+        Assert.Equal("Video 7301234567890123456", ttItem.Title);
+        Assert.Equal("https://www.tiktok.com/@alice/video/7301234567890123456", ttItem.Url);
+        Assert.Equal(90, ttItem.Seconds);
+        Assert.Equal(1, ttItem.Visits);
+
+        var fbItem = Assert.Single(L(r, "facebook").Items);
+        Assert.Equal("Reel 123456789012345", fbItem.Title);
+        Assert.Equal("https://www.facebook.com/reel/123456789012345", fbItem.Url);
+        Assert.Equal(60, fbItem.Seconds);
+        Assert.Equal(1, fbItem.Visits);
     }
 }

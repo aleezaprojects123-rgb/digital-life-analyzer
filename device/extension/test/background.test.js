@@ -637,7 +637,8 @@ test("key diagnostic in the real worker: one shape-only line per Reel code chang
     for (const secret of ["3712345678901234567", "DeT_HthytfP", "instagram.com/reels"]) assert.ok(!printed.includes(secret), secret);
     // the diagnostic did not touch the events or the counts: two Reels, each counted once
     assert.deepEqual(api.posted.map((p) => [p.body.activity_type, p.body.content_count]), [["reel", 1], ["reel", 1]]);
-    assert.ok(api.posted.every((p) => !JSON.stringify(p.body).includes("3712345678901234567") && !JSON.stringify(p.body).includes("DeT_HthytfP")), "no Reel code is stored in any event");
+    assert.equal(api.posted[0].body.url, "https://www.instagram.com/reels/3712345678901234567");
+    assert.equal(api.posted[1].body.url, "https://www.instagram.com/reels/DeT_HthytfP");
   } finally {
     console.info = realInfo;
   }

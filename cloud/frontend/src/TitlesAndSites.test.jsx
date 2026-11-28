@@ -133,6 +133,23 @@ describe("Top videos / links under a platform card", () => {
     expect(body(container).textContent).not.toContain("No titles recorded yet");
   });
 
+  it("Facebook renders safe URLs as plain text when items have URLs", () => {
+    const { container } = render(
+      <PlatformCard
+        card={card("facebook", {
+          platform: "facebook",
+          items: [{ title: "Reel 12345", url: "https://www.facebook.com/reel/123456789012345", activityType: "reel", seconds: 60, visits: 1 }],
+          untitled: remainder(),
+          notListed: remainder(),
+        })}
+      />
+    );
+    fireEvent.click(button());
+    expect(within(body(container)).getByText("https://www.facebook.com/reel/123456789012345")).toBeVisible();
+    expect(within(body(container)).getByText("Reel 12345")).toBeVisible();
+    expect(container.querySelector("a")).toBeNull();
+  });
+
   it("a card without the agent's lists (an older agent) and the 'Other sites' card have no such section", () => {
     const { container, rerender } = render(<PlatformCard card={card("youtube", null)} />);
     expect(screen.queryByRole("button")).toBeNull();
@@ -773,6 +790,39 @@ describe("the Sites section", () => {
       render(<SitesSection sites={testSites} platforms={testPlatforms} />);
       expect(screen.getByText("No other sites tracked in this period")).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Quick visits (under 5 minutes)" })).toBeNull();
+    });
+
+    it("renders a dedicated vertical scroll container around Quick Visits entries and retains every entry for large lists (50+ sites)", () => {
+      const largeSiteList = Array.from({ length: 55 }, (_, i) => ({
+        domain: `site-${i + 1}.example.org`,
+        seconds: 60,
+        quickVisit: true,
+      }));
+      const testSites = {
+        sites: largeSiteList,
+        quickVisitSites: 55,
+        quickVisitSeconds: 55 * 60,
+      };
+
+      const { container } = render(<SitesSection sites={testSites} />);
+      const quick = column("Quick visits (under 5 minutes)");
+
+      // Dedicated scroll container exists around the entries
+      const scrollContainer = quick.querySelector(".quick-visits-scroll");
+      expect(scrollContainer).toBeInTheDocument();
+
+      const list = scrollContainer.querySelector("ul.site-list");
+      expect(list).toBeInTheDocument();
+
+      // All 55 entries are rendered without omission, pagination, or truncation
+      const items = within(scrollContainer).getAllByRole("listitem");
+      expect(items).toHaveLength(55);
+      expect(within(scrollContainer).getByText("site-1.example.org")).toBeInTheDocument();
+      expect(within(scrollContainer).getByText("site-55.example.org")).toBeInTheDocument();
+
+      // Totals and header remain intact above the scroll container
+      expect(within(quick).getByText("55 sites · 55m in total")).toBeInTheDocument();
+      expect(container.querySelector("button.load-more")).toBeNull();
     });
   });
 });

@@ -48,8 +48,8 @@ public sealed class ReportGenerator
         ("facebook", "reel"),
     ];
 
-    /// <summary>How many items each platform lists. The rest are summed in that platform's NotListed.</summary>
-    public const int MaxItemsPerPlatform = 10;
+    /// <summary>How many items each platform lists (and each website domain lists). The rest are summed in that platform's NotListed.</summary>
+    public const int MaxItemsPerPlatform = 50;
 
     /// <summary>How many sites the site list holds. The rest are summed in NotListed.</summary>
     public const int MaxSites = 100;
@@ -118,7 +118,10 @@ public sealed class ReportGenerator
         var platformSeconds = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         var contentSeconds = new Dictionary<(string, string), double>();
         var itemSeconds = new Dictionary<(string Platform, string ActivityType, string Title), double>();   // Title "" = untitled
+        var itemBestUrl = new Dictionary<(string Platform, string ActivityType, string Title), (string? Url, double Seconds)>();
         var siteSeconds = new Dictionary<string, double>(StringComparer.Ordinal);
+        var webTitleSeconds = new Dictionary<(string Domain, string Title), double>();
+        var webTitleBestUrl = new Dictionary<(string Domain, string Title), (string? Url, double Seconds)>();
         double noDomainSeconds = 0, total = 0;
 
         foreach (var segment in timeline.Segments)
@@ -135,7 +138,20 @@ public sealed class ReportGenerator
             {
                 var domain = (primary.Domain ?? "").Trim().ToLowerInvariant();
                 if (domain.Length == 0) noDomainSeconds += seconds;
-                else siteSeconds[domain] = siteSeconds.GetValueOrDefault(domain) + seconds;
+                else
+                {
+                    siteSeconds[domain] = siteSeconds.GetValueOrDefault(domain) + seconds;
+                    // Track website page titles for the links section
+                    var webTitle = LinkTitles.Clean(primary.Title, domain);
+                    if (webTitle.Length > 0)
+                    {
+                        webTitleSeconds[(domain, webTitle)] = webTitleSeconds.GetValueOrDefault((domain, webTitle)) + seconds;
+                        // Best URL: pick the URL from the event with the most seconds for each (domain, title) group
+                        var candidateWebUrl = IsSafeUrl(primary.Url) ? primary.Url : null;
+                        if (!webTitleBestUrl.TryGetValue((domain, webTitle), out var webExisting) || seconds > webExisting.Seconds)
+                            webTitleBestUrl[(domain, webTitle)] = (candidateWebUrl, seconds);
+                    }
+                }
             }
 
             if (!IsActualContent(primary)) continue;
@@ -143,20 +159,46 @@ public sealed class ReportGenerator
             contentSeconds[key] = contentSeconds.GetValueOrDefault(key) + seconds;
             if (IsContentKind(platform, key.Item2))
             {
-                var itemKey = (platform, key.Item2, ItemTitle(platform, primary.Title));
+                var itemKey = (platform, key.Item2, ItemTitle(platform, primary.Title, primary.Url, key.Item2));
                 itemSeconds[itemKey] = itemSeconds.GetValueOrDefault(itemKey) + seconds;
+                // Best URL: pick the URL from the event with the most seconds for each title group
+                var candidateUrl = IsSafeUrl(primary.Url) ? primary.Url : null;
+                if (!itemBestUrl.TryGetValue(itemKey, out var existing) || seconds > existing.Seconds)
+                    itemBestUrl[itemKey] = (candidateUrl, seconds);
             }
         }
 
         // Visits use the report's own counting rule (events that START inside the period, summed content_count), so they add up to Content counts.
         var itemVisits = new Dictionary<(string Platform, string ActivityType, string Title), int>();
+        var webTitleVisits = new Dictionary<(string Domain, string Title), int>();
         foreach (var e in timeline.Entries)
         {
-            if (e.StartMs < from || e.StartMs >= to || e.ContentCount <= 0) continue;
+            if (e.StartMs < from || e.StartMs >= to) continue;
             var platform = (e.Platform ?? "").ToLowerInvariant();
-            if (!IsContentKind(platform, e.ActivityType ?? "")) continue;
-            var itemKey = (platform, e.ActivityType!, ItemTitle(platform, e.Title));
-            itemVisits[itemKey] = itemVisits.GetValueOrDefault(itemKey) + e.ContentCount;
+            if (IsContentKind(platform, e.ActivityType ?? ""))
+            {
+                if (e.ContentCount > 0)
+                {
+                    var itemKey = (platform, e.ActivityType!, ItemTitle(platform, e.Title, e.Url, e.ActivityType!));
+                    itemVisits[itemKey] = itemVisits.GetValueOrDefault(itemKey) + e.ContentCount;
+                    if (!itemBestUrl.ContainsKey(itemKey) && IsSafeUrl(e.Url))
+                        itemBestUrl[itemKey] = (e.Url, 0);
+                }
+            }
+            else if (!Platforms.Contains(platform))
+            {
+                var webDomain = (e.Domain ?? "").Trim().ToLowerInvariant();
+                if (webDomain.Length > 0)
+                {
+                    var webTitle = LinkTitles.Clean(e.Title, webDomain);
+                    if (webTitle.Length > 0)
+                    {
+                        webTitleVisits[(webDomain, webTitle)] = webTitleVisits.GetValueOrDefault((webDomain, webTitle)) + 1;
+                        if (!webTitleBestUrl.ContainsKey((webDomain, webTitle)) && IsSafeUrl(e.Url))
+                            webTitleBestUrl[(webDomain, webTitle)] = (e.Url, 0);
+                    }
+                }
+            }
         }
 
         var platforms = Platforms.Select(p => new PlatformTotal(p, platformSeconds.GetValueOrDefault(p))).ToList();
@@ -181,7 +223,7 @@ public sealed class ReportGenerator
 
         return new ActivityReport(period.Kind, period.FirstDay, period.LastDay, period.Zone.Id, total, platforms,
             total - platforms.Sum(p => p.Seconds), content, days, period.StatusOn(today ?? LocalDate(DateTimeOffset.UtcNow, period.Zone)), weeks,
-            BuildLinks(itemSeconds, itemVisits), BuildSites(siteSeconds, noDomainSeconds));
+            BuildLinks(itemSeconds, itemVisits, itemBestUrl, webTitleSeconds, webTitleVisits, webTitleBestUrl), BuildSites(siteSeconds, noDomainSeconds));
     }
 
     // ---- the item lists and the site list --------------------------------------------------------------------------------------------
@@ -189,22 +231,89 @@ public sealed class ReportGenerator
     private static bool IsContentKind(string platform, string activityType) =>
         ContentKinds.Any(k => k.Platform == platform && k.ActivityType == activityType);
 
-    /// <summary>The cleaned title an item is grouped by; "" (untitled) for every title on a platform that has no item list.</summary>
-    private static string ItemTitle(string platform, string? title) => NoItemPlatforms.Contains(platform) ? "" : LinkTitles.Clean(title, platform);
+    /// <summary>The cleaned title an item is grouped by; "" (untitled) for every title on a platform that has no item list or title.</summary>
+    private static string ItemTitle(string platform, string? title, string? url, string activityType)
+    {
+        // YouTube behavior is strictly preserved as-is: tab title only, blank/generic goes to untitled
+        if (platform == "youtube")
+        {
+            return LinkTitles.Clean(title, platform);
+        }
+
+        // Facebook: tab titles are withheld for privacy; neutral content title is derived only when a safe URL exists
+        if (platform == "facebook")
+        {
+            if (IsSafeUrl(url))
+            {
+                var derived = DeriveSocialTitle(platform, activityType, url);
+                if (derived.Length > 0) return derived;
+            }
+            return "";
+        }
+
+        // Instagram and TikTok: if a real title exists, use it; if missing/generic and a safe individual content URL exists, derive title
+        var cleaned = LinkTitles.Clean(title, platform);
+        if (cleaned.Length > 0) return cleaned;
+
+        if ((platform == "instagram" || platform == "tiktok") && IsSafeUrl(url))
+        {
+            var derived = DeriveSocialTitle(platform, activityType, url);
+            if (derived.Length > 0) return derived;
+        }
+
+        return "";
+    }
+
+    private static string DeriveSocialTitle(string platform, string activityType, string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return "";
+        try
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return "";
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length == 0) return "";
+            var last = segments[^1];
+            if (segments.Length >= 2 && (segments[^2] is "reel" or "reels" or "video" or "videos" or "posts" or "photo" or "v"))
+            {
+                var kind = segments[^2] switch
+                {
+                    "reel" or "reels" => "Reel",
+                    "video" or "videos" or "v" => "Video",
+                    "posts" => "Post",
+                    "photo" => "Photo",
+                    _ => "Item"
+                };
+                return $"{kind} {last}";
+            }
+            if (last == "watch") return "Watch";
+            if (last is "reel" or "reels") return "Reel";
+            return char.ToUpperInvariant(activityType.FirstOrDefault()) + (activityType.Length > 1 ? activityType[1..] : "");
+        }
+        catch
+        {
+            return "";
+        }
+    }
 
     /// <summary>
-    /// The four platforms in their fixed order, each with its top items. Seconds come from the segments (union of events, cut at the period
-    /// edges), visits from content_count, as for Content; both are grouped by (kind, title), so the lists add up to the Content numbers.
+    /// The four platforms in their fixed order, followed by website domains ordered by total seconds, each with its top items.
+    /// Seconds come from the segments (union of events, cut at the period edges), visits from content_count, as for Content;
+    /// both are grouped by (kind, title), so the lists add up to the Content numbers.
     /// </summary>
     private static List<PlatformLinks> BuildLinks(
         Dictionary<(string Platform, string ActivityType, string Title), double> seconds,
-        Dictionary<(string Platform, string ActivityType, string Title), int> visits)
+        Dictionary<(string Platform, string ActivityType, string Title), int> visits,
+        Dictionary<(string Platform, string ActivityType, string Title), (string? Url, double Seconds)> bestUrls,
+        Dictionary<(string Domain, string Title), double> webSeconds,
+        Dictionary<(string Domain, string Title), int> webVisits,
+        Dictionary<(string Domain, string Title), (string? Url, double Seconds)> webBestUrls)
     {
         var keys = seconds.Keys.Concat(visits.Keys).Distinct().ToList();
-        return Platforms.Select(platform =>
+        var result = Platforms.Select(platform =>
         {
             var items = keys.Where(k => k.Platform == platform && k.Title.Length > 0)
-                .Select(k => new LinkItem(k.Title, k.ActivityType, seconds.GetValueOrDefault(k), visits.GetValueOrDefault(k)))
+                .Select(k => new LinkItem(k.Title, k.ActivityType, seconds.GetValueOrDefault(k), visits.GetValueOrDefault(k),
+                    bestUrls.TryGetValue(k, out var bu) ? bu.Url : null))
                 .OrderByDescending(i => i.Seconds).ThenByDescending(i => i.Visits)
                 .ThenBy(i => i.Title, StringComparer.Ordinal).ThenBy(i => i.ActivityType, StringComparer.Ordinal)
                 .ToList();
@@ -215,6 +324,28 @@ public sealed class ReportGenerator
                 new LinkRemainder(Math.Max(0, items.Count - MaxItemsPerPlatform),
                     items.Skip(MaxItemsPerPlatform).Sum(i => i.Seconds), items.Skip(MaxItemsPerPlatform).Sum(i => i.Visits)));
         }).ToList();
+
+        // Website links: one PlatformLinks entry per domain, ordered by total seconds descending
+        var webKeys = webSeconds.Keys.Concat(webVisits.Keys).Distinct().ToList();
+        var domains = webKeys.Select(k => k.Domain).Distinct()
+            .OrderByDescending(d => webKeys.Where(k => k.Domain == d).Sum(k => webSeconds.GetValueOrDefault(k)))
+            .ThenBy(d => d, StringComparer.Ordinal)
+            .ToList();
+        foreach (var domain in domains)
+        {
+            var items = webKeys.Where(k => k.Domain == domain)
+                .Select(k => new LinkItem(k.Title, "webpage", webSeconds.GetValueOrDefault(k), webVisits.GetValueOrDefault(k),
+                    webBestUrls.TryGetValue(k, out var wbu) ? wbu.Url : null))
+                .OrderByDescending(i => i.Seconds).ThenByDescending(i => i.Visits)
+                .ThenBy(i => i.Title, StringComparer.Ordinal)
+                .ToList();
+            result.Add(new PlatformLinks(domain, items.Take(MaxItemsPerPlatform).ToList(),
+                new UntitledLinks(0, 0),
+                new LinkRemainder(Math.Max(0, items.Count - MaxItemsPerPlatform),
+                    items.Skip(MaxItemsPerPlatform).Sum(i => i.Seconds),
+                    items.Skip(MaxItemsPerPlatform).Sum(i => i.Visits))));
+        }
+        return result;
     }
 
     private static SiteList BuildSites(Dictionary<string, double> seconds, double noDomainSeconds)
@@ -238,9 +369,10 @@ public sealed class ReportGenerator
         if (e.ContentCount > 0) return true;
         if (!TryReadAddress(e.Raw, out var host, out var segments)) return false;
         if (host.EndsWith("youtu.be", StringComparison.OrdinalIgnoreCase)) return segments.Length >= 1;
-        if (segments.Length >= 1 && segments[0] == "watch") return host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase);
+        if (segments.Length >= 1 && segments[0] == "watch")
+            return host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith("facebook.com", StringComparison.OrdinalIgnoreCase);
         for (var i = 0; i + 1 < segments.Length; i++)
-            if (segments[i] is "reel" or "reels" or "shorts" or "video" or "live" or "embed") return true;
+            if (segments[i] is "reel" or "reels" or "shorts" or "video" or "videos" or "live" or "embed") return true;
         return false;
     }
 
@@ -266,4 +398,20 @@ public sealed class ReportGenerator
         string.Equals(e.Platform, kind.Platform, StringComparison.OrdinalIgnoreCase) && e.ActivityType == kind.ActivityType;
 
     private static long Overlap(long aStart, long aEnd, long bStart, long bEnd) => Math.Max(0, Math.Min(aEnd, bEnd) - Math.Max(aStart, bStart));
+
+    /// <summary>
+    /// True when the URL is safe to expose as a clickable link: HTTP(S) scheme only, no credentials, no masked segments (*).
+    /// The URL is already sanitized by the extension (no query string, private IDs already masked).
+    /// </summary>
+    private static bool IsSafeUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return false;
+        if (url.Contains('*')) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+        return true;
+    }
 }

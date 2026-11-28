@@ -38,10 +38,10 @@ test("INSTAGRAM-002/003 an individual Reel is a reel on the instagram platform (
   }
 });
 
-test("INSTAGRAM-004 when the browser exposes a content title it is kept (the creator is part of it), and the Reel code is not stored", async () => {
+test("INSTAGRAM-004 when the browser exposes a content title it is kept (the creator is part of it), and the Reel code is stored in the clean URL", async () => {
   const [e] = await run([[0, tab(1, REEL_A, TITLE_A)], [20, null]]);
   assert.equal(e.title, TITLE_A);
-  assert.ok(!JSON.stringify(e).includes("C8aBcDeFgHi"), "the shortcode is only an in-memory change key");
+  assert.equal(e.url, "https://www.instagram.com/reel/C8aBcDeFgHi");
   assert.equal(e.duration_seconds, 20);
 });
 
@@ -73,7 +73,7 @@ test("Instagram chats are messaging with no title and no message data", async ()
   assert.ok(!JSON.stringify(e).includes("Alice"));
 });
 
-test("INSTAGRAM-007 Reel A to Reel B (same tab, same masked url) closes A and starts B", async () => {
+test("INSTAGRAM-007 Reel A to Reel B closes A and starts B", async () => {
   const events = await run([
     [0, tab(1, REEL_A, TITLE_A)],
     [20, tab(1, REEL_B, TITLE_B)],
@@ -83,7 +83,8 @@ test("INSTAGRAM-007 Reel A to Reel B (same tab, same masked url) closes A and st
   assert.deepEqual(events.map((e) => [e.activity_type, e.title, e.start.slice(11), e.duration_seconds]), [
     ["reel", TITLE_A, "05:15:00Z", 20], ["reel", TITLE_B, "05:15:20Z", 25], ["webpage", "ChatGPT", "05:15:45Z", 15],
   ]);
-  assert.equal(events[0].url, events[1].url, "the stored urls are identical (the code is masked): only the in-memory key tells them apart");
+  assert.equal(events[0].url, "https://www.instagram.com/reel/C8aBcDeFgHi");
+  assert.equal(events[1].url, "https://www.instagram.com/reel/D1xYzWvUtSr");
   assert.equal(new Set(events.map((e) => e.id)).size, 3);
 });
 

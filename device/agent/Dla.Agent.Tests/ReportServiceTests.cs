@@ -209,8 +209,8 @@ public class ReportServiceTests
         {
             var text = Get(path, f.Service).Json!;
 
-            // Anywhere in the JSON: no address, event id, session, idle or presence.
-            foreach (var banned in new[] { "url", "http", "secret-event-id", "other-event-id", "session", "S1", "idle", "presence" })
+            // Anywhere in the JSON: no private event id, session, idle or presence.
+            foreach (var banned in new[] { "secret-event-id", "other-event-id", "session", "S1", "idle", "presence" })
                 Assert.DoesNotContain(banned, text, StringComparison.OrdinalIgnoreCase);
             // Outside "links" and "sites" the JSON is exactly as private as before this feature.
             var rest = ReportPrivacy.Without(text, "links", "sites");

@@ -119,7 +119,7 @@ function TopTitles({ card }) {
         Top videos / links{" "}<span className="sr-only">on {card.name}</span>
       </button>
       <div id={bodyId} className="titles-body" hidden={!open}>
-        {card.key === "facebook" ? (
+        {card.key === "facebook" && !items.some((it) => it.url) ? (
           <p className="titles-empty">Titles aren't recorded for Facebook</p>
         ) : card.key === "instagram" && items.length === 0 ? (
           <>
@@ -283,22 +283,24 @@ export function SitesSection({ sites, links, platforms }) {
 
 function SiteList({ sites, links }) {
   return (
-    <ul className="site-list">
-      {sites.map((site, i) => {
-        const urls = extractSiteUrls(site, links);
-        return (
-          <li key={`${i}|${site.domain}`}>
-            <div className="site-info">
-              <span className="site-domain" dir="auto" title={site.domain}>{site.domain}</span>
-              {urls.map((url, uIdx) => (
-                <span key={uIdx} className="title-url" dir="ltr">{url}</span>
-              ))}
-            </div>
-            <span className="site-time">{formatDurationShort(site.seconds)}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="quick-visits-scroll">
+      <ul className="site-list">
+        {sites.map((site, i) => {
+          const urls = extractSiteUrls(site, links);
+          return (
+            <li key={`${i}|${site.domain}`}>
+              <div className="site-info">
+                <span className="site-domain" dir="auto" title={site.domain}>{site.domain}</span>
+                {urls.map((url, uIdx) => (
+                  <span key={uIdx} className="title-url" dir="ltr">{url}</span>
+                ))}
+              </div>
+              <span className="site-time">{formatDurationShort(site.seconds)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

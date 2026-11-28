@@ -144,6 +144,14 @@ button.titles-more:hover { text-decoration: underline; }
 .sites-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .sites-grid h3 { font-size: 14px; margin: 0 0 10px; }
 .quick-total { margin: 0 0 10px; font-size: 12px; font-weight: 700; color: var(--accent); }
+.quick-visits-scroll {
+  max-height: 380px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
 .site-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
 .site-info { min-width: 0; flex: 1; }
 .site-domain { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -94,19 +94,35 @@ export function sanitizeUrlDetailed(rawUrl) {
   const origin = `${url.protocol}//${host}`;
   const segments = url.pathname.split("/").filter((s) => s.length > 0); // drops the leading slash, trailing slash and "//"
 
-  // On Instagram the segment after /reel/, /reels/, /p/ or /tv/ is the item's code. It is always masked, however harmless it looks
-  // (a code containing "_" or "-" would otherwise slip through). The adapter reads the real code from the real address, in memory only.
+  // On social platforms (Instagram, TikTok, Facebook), public content codes (reels, videos, posts)
+  // are preserved so individual content visits can be identified and displayed, while query strings,
+  // tracking parameters, session secrets, and private paths remain stripped or masked.
   const isInstagram = host === "instagram.com" || host.endsWith(".instagram.com");
+  const isTikTok = host === "tiktok.com" || host.endsWith(".tiktok.com");
+  const isFacebook = host === "facebook.com" || host.endsWith(".facebook.com");
   const cleaned = [];
   let masked = false;
   let previousWasSecretPrefix = false;
   let previousWasInstagramItem = false;
+  let previousWasTikTokItem = false;
+  let previousWasFacebookItem = false;
   for (const segment of segments) {
     const text = decode(segment);
-    const hide = previousWasSecretPrefix || previousWasInstagramItem || looksSecret(text);
-    previousWasInstagramItem = isInstagram && INSTAGRAM_ITEM_WORDS.has(text.toLowerCase());
+    const lower = text.toLowerCase();
+
+    // Check if this segment is a public content identifier on supported social platforms
+    const isPublicSocialContent =
+      (previousWasInstagramItem && /^[A-Za-z0-9_-]{5,30}$/.test(text)) ||
+      (previousWasTikTokItem && /^\d{6,25}$/.test(text)) ||
+      (previousWasFacebookItem && /^[A-Za-z0-9_-]{5,30}$/.test(text));
+
+    const hide = previousWasSecretPrefix || (!isPublicSocialContent && looksSecret(text));
     if (hide) masked = true;
     cleaned.push(hide ? MASK : segment);
+
+    previousWasInstagramItem = isInstagram && INSTAGRAM_ITEM_WORDS.has(lower);
+    previousWasTikTokItem = isTikTok && (lower === "video" || lower === "photo" || lower === "v");
+    previousWasFacebookItem = isFacebook && (lower === "reel" || lower === "reels" || lower === "videos" || lower === "posts");
     previousWasSecretPrefix = SECRET_PREFIXES.has(stripExtension(text).toLowerCase());
   }
 
