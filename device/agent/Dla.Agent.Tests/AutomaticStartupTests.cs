@@ -355,8 +355,8 @@ public class AutomaticCollectionTests : IDisposable
         var (sink, upkeep) = EventStorageFactory.Create(_t.DataDir, Jsonl);          // what the agent does when it starts after consent: no event posted
         Assert.IsType<SqliteEventSink>(sink);
         Assert.True(new FileInfo(DbPath).Length > 0);                                // not a 0-byte file
-        Assert.Equal(new[] { "events", "meta" }, TablesInTheMainFileOnly());         // and the tables are in dla.db itself, not only in the -wal file
-        Assert.Equal(new[] { "events", "meta" }, Rows("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"));
+        Assert.Equal(new[] { "activity_periods", "events", "meta" }, TablesInTheMainFileOnly());         // and the tables are in dla.db itself, not only in the -wal file
+        Assert.Equal(new[] { "activity_periods", "events", "meta" }, Rows("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"));
         Assert.Equal("0", Rows("SELECT COUNT(*) FROM events;").Single());
         upkeep!.Dispose();
     }
@@ -367,9 +367,9 @@ public class AutomaticCollectionTests : IDisposable
         using (var store = SqliteEventStore.Open(DbPath)) Assert.Equal(0, store.Count());
         var size = new FileInfo(DbPath).Length;
         Assert.True(size > 0);
-        Assert.Equal(new[] { "events", "meta" }, TablesInTheMainFileOnly());
+        Assert.Equal(new[] { "activity_periods", "events", "meta" }, TablesInTheMainFileOnly());
         using (var again = SqliteEventStore.Open(DbPath)) Assert.Equal(0, again.Count());   // the schema is created once, never twice
-        Assert.Equal(new[] { "events", "meta" }, TablesInTheMainFileOnly());
+        Assert.Equal(new[] { "activity_periods", "events", "meta" }, TablesInTheMainFileOnly());
     }
 
     private static JsonElement LoadContract()

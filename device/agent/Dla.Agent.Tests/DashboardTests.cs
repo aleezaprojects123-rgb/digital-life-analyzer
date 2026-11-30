@@ -186,7 +186,7 @@ public class DashboardTests
         var before = f.Store.Count();
         f.Service.GetTodayDashboard();
         Assert.Equal(before, f.Store.Count());
-        Assert.Equal(4, SqliteEventStore.SchemaVersion);                                // no new version, no new column, no new table
+        Assert.Equal(5, SqliteEventStore.SchemaVersion);                                // no new version, no new column, no new table
         var columns = f.Store.Read().Select(l => JsonDocument.Parse(l).RootElement.EnumerateObject().Select(p => p.Name).ToArray()).First();
         Assert.DoesNotContain(columns, c => c.Contains("total_time", StringComparison.OrdinalIgnoreCase));
     }

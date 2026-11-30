@@ -1,3 +1,5 @@
+using Dla.Agent.Activity.Foreground;
+using Dla.Agent.Activity.Privacy;
 using Dla.Agent.Consent;
 using Dla.Agent.Link;
 using Dla.Agent.Startup;
@@ -11,15 +13,18 @@ namespace Dla.Agent;
 ///
 /// The onboarding screen decides when to call TryStart (after the user explicitly accepts). What the agent does for the browser
 /// extension (the local link, the database) is started here, always inside the "consent is given" branch.
+/// ForegroundMonitor is started alongside the link and disposed on Stop.
 /// </summary>
 public sealed class AgentHost : IDisposable
 {
     private readonly IConsentGate _consent;
     private readonly Func<ITray> _createTray;
     private readonly Func<IAgentLink>? _createLink;
+    private readonly Func<ForegroundMonitor>? _createForegroundMonitor;
     private readonly IAgentLog? _log;
     private ITray? _tray;
     private IAgentLink? _link;
+    private ForegroundMonitor? _foregroundMonitor;
     private readonly IStartupRegistration? _startup;
     private readonly object _gate = new();   // Stop may be called from an exit signal on another thread
 
@@ -28,17 +33,20 @@ public sealed class AgentHost : IDisposable
     /// <param name="createLink">Creates the local status link for the extension. Called only after consent, never at startup. Optional.</param>
     /// <param name="log">Status log for reporting failures. Optional.</param>
     /// <param name="startup">The one start-with-Windows entry. Set up only after consent, removed when there is no consent. Optional.</param>
+    /// <param name="createForegroundMonitor">Creates the foreground window monitor. Called only after consent. Optional.</param>
     public AgentHost(
         IConsentGate consent,
         Func<ITray> createTray,
         Func<IAgentLink>? createLink = null,
         IAgentLog? log = null,
-        IStartupRegistration? startup = null)
+        IStartupRegistration? startup = null,
+        Func<ForegroundMonitor>? createForegroundMonitor = null)
     {
         _startup = startup;
         _consent = consent;
         _createTray = createTray;
         _createLink = createLink;
+        _createForegroundMonitor = createForegroundMonitor;
         _log = log;
     }
 
@@ -49,6 +57,9 @@ public sealed class AgentHost : IDisposable
 
     /// <summary>The status link, once started. null until the user has consented (or when no link was supplied).</summary>
     public IAgentLink? Link => _link;
+
+    /// <summary>The foreground monitor, once started. null until the user has consented (or when no monitor was supplied).</summary>
+    public ForegroundMonitor? ForegroundMonitor => _foregroundMonitor;
 
     /// <returns>True if the agent is running. False if consent was not given, in which case nothing was created.</returns>
     public bool TryStart()
@@ -74,6 +85,7 @@ public sealed class AgentHost : IDisposable
             }
             _tray = tray;
             StartLink();
+            StartForegroundMonitor();
             _startup?.Ensure();                           // consent is on record: DLA starts again at the next sign-in
             return true;
         }
@@ -97,11 +109,29 @@ public sealed class AgentHost : IDisposable
         }
     }
 
-    /// <summary>Removes the tray icon and closes the link. Safe to call any number of times, from any exit path.</summary>
+    /// <summary>The foreground monitor is optional: if it cannot start, the rest of the agent carries on.</summary>
+    private void StartForegroundMonitor()
+    {
+        if (_createForegroundMonitor is null) return;
+        try
+        {
+            var monitor = _createForegroundMonitor();
+            monitor.Start();
+            _foregroundMonitor = monitor;
+        }
+        catch (Exception ex)
+        {
+            _log?.Write($"ForegroundMonitor failed to start ({ex.GetType().Name}): foreground tracking disabled.");
+        }
+    }
+
+    /// <summary>Removes the tray icon, closes the link, and disposes the foreground monitor. Safe to call any number of times, from any exit path.</summary>
     public void Stop()
     {
         lock (_gate)
         {
+            _foregroundMonitor?.Dispose();
+            _foregroundMonitor = null;
             _link?.Dispose();
             _link = null;
             _tray?.Dispose();

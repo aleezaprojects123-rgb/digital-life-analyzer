@@ -287,7 +287,7 @@ public class SqliteStorageTests : IDisposable
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public void An_older_database_moves_to_version_4_keeps_every_browser_event_and_archives_the_old_desktop_rows(int oldVersion)
+    public void An_older_database_moves_to_version_5_keeps_every_browser_event_and_archives_the_old_desktop_rows(int oldVersion)
     {
         BuildOldDatabase(oldVersion, withRows: true);
 
@@ -308,9 +308,9 @@ public class SqliteStorageTests : IDisposable
             Assert.Equal(1, s.Append([Browser("after", Now.AddMinutes(-5))]).Inserted);       // and writing works
         }
 
-        Assert.Equal(4L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
+        Assert.Equal(5L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
         Assert.Equal(CurrentColumns, Query("SELECT name FROM pragma_table_info('events');", "name"));
-        Assert.Equal(new[] { "idx_events_end", "idx_events_platform", "idx_events_session", "idx_events_time" }, Query("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%' ORDER BY name;", "name"));
+        Assert.Equal(new[] { "idx_activity_periods_category", "idx_activity_periods_range", "idx_events_end", "idx_events_platform", "idx_events_session", "idx_events_time" }, Query("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%' ORDER BY name;", "name"));
         Assert.Equal("jsonl_offset", Query("SELECT key FROM meta;", "key").Single());                                        // the import position survived
         Assert.Equal("ok", Query("PRAGMA integrity_check;", "integrity_check").Single());
 
@@ -321,7 +321,7 @@ public class SqliteStorageTests : IDisposable
 
         using (var again = Open())                                                            // opening again changes nothing and does not fail
             Assert.Equal(3, again.Count());
-        Assert.Equal(4L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
+        Assert.Equal(5L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
         Assert.Equal(2, Legacy());
     }
 
@@ -356,26 +356,26 @@ public class SqliteStorageTests : IDisposable
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public void An_empty_older_database_also_moves_to_version_4_without_leaving_an_archive_table_and_a_current_file_is_left_alone(int oldVersion)
+    public void An_empty_older_database_also_moves_to_version_5_without_leaving_an_archive_table_and_a_current_file_is_left_alone(int oldVersion)
     {
         BuildOldDatabase(oldVersion, withRows: false);
         using (var s = Open()) Assert.Equal(0, s.Count());
-        Assert.Equal(4L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
+        Assert.Equal(5L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
         Assert.Equal(CurrentColumns, Query("SELECT name FROM pragma_table_info('events');", "name"));
         Assert.Empty(Query($"SELECT name FROM sqlite_master WHERE name = '{SqliteEventStore.LegacyTable}';", "name"));
-        using (var s = Open()) Assert.Equal(0, s.Count());                                    // a version-4 file needs no change at all
-        Assert.Equal(4L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
+        using (var s = Open()) Assert.Equal(0, s.Count());                                    // a version-5 file needs no change at all
+        Assert.Equal(5L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
     }
 
     [Fact]
-    public void A_fresh_database_is_created_directly_at_version_4_with_only_browser_event_columns()
+    public void A_fresh_database_is_created_directly_at_version_5_with_only_browser_event_columns()
     {
         using (var s = Open()) Assert.Equal(0, s.Count());
-        Assert.Equal(4L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
-        Assert.Equal(4, SqliteEventStore.SchemaVersion);
+        Assert.Equal(5L, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
+        Assert.Equal(5, SqliteEventStore.SchemaVersion);
         Assert.Equal(CurrentColumns, Query("SELECT name FROM pragma_table_info('events');", "name"));
         Assert.Empty(Query($"SELECT name FROM sqlite_master WHERE name = '{SqliteEventStore.LegacyTable}';", "name"));
-        Assert.Equal(new[] { "events", "meta" }, Query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;", "name"));
+        Assert.Equal(new[] { "activity_periods", "events", "meta" }, Query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;", "name"));
     }
 
     [Fact]
@@ -579,7 +579,7 @@ public class SqliteStorageTests : IDisposable
         using var s = Open();
         Assert.Equal("wal", Query("PRAGMA journal_mode;", "journal_mode").Single());
         Assert.Equal((long)SqliteEventStore.SchemaVersion, long.Parse(Query("PRAGMA user_version;", "user_version").Single()));
-        Assert.Equal(4, SqliteEventStore.SchemaVersion);
+        Assert.Equal(5, SqliteEventStore.SchemaVersion);
     }
 
     // ---- importing the older JSONL file ---------------------------------------------------------------------------------------

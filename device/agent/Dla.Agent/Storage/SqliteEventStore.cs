@@ -24,12 +24,12 @@ public readonly record struct AppendResult(int Inserted, int Duplicates, int Rej
 public sealed class SqliteEventStore : IDisposable
 {
     // Schema history. 1: the first version. 2: for a short time it had a switched_count column. 3: no idle columns and no switched_count.
-    // 4: the browser extension is the only collector, so there are no app and presence columns and only browser events. An older file is
-    // brought to version 4 when it is opened (see MoveToCurrentVersion). Every browser row is kept. Rows the old desktop tracker wrote are
-    // not deleted: they move to the table legacy_desktop_events, which the 30-day cleanup empties and then removes.
-    public const int SchemaVersion = 4;
+    // 4: the browser extension is the only collector, so there are no app and presence columns and only browser events.
+    // 5: Activity Categorization subsystem introduces the dedicated activity_periods table.
+    public const int SchemaVersion = 5;
 
     public const string LegacyTable = "legacy_desktop_events";
+    public const string ActivityPeriodsTable = "activity_periods";
     public const int RetentionDays = 30;
 
     private readonly object _lock = new();
@@ -102,7 +102,7 @@ public sealed class SqliteEventStore : IDisposable
 
             if (version is >= 1 and < SchemaVersion)
             {
-                MoveToCurrentVersion(db);
+                MoveToCurrentVersion(db, version);
                 version = SchemaVersion;
             }
             if (version == 0)
@@ -122,15 +122,13 @@ public sealed class SqliteEventStore : IDisposable
     }
 
     /// <summary>
-    /// Brings a version-1, 2 or 3 file to the current version, in ONE transaction (a crash leaves the file as it was and the next start
+    /// Brings a version-1, 2, 3 or 4 file to the current version (5), in ONE transaction (a crash leaves the file as it was and the next start
     /// does it again):
-    ///  1. the periods the old desktop tracker wrote (source 'agent') are COPIED to legacy_desktop_events, so they are not lost,
-    ///  2. the events table is rebuilt with only the columns of a browser event, holding only the browser rows (every one of them is kept,
-    ///     with its time, session, platform, activity type and content count),
-    ///  3. the indexes are made again and the version is set.
-    /// Nothing is read from a page, and no browser row is changed.
+    ///  - If coming from 1, 2 or 3: rebuilds events table and moves desktop events to legacy_desktop_events.
+    ///  - If coming from 4: adds the isolated activity_periods table and its indexes.
+    /// Existing events are never modified or rewritten.
     /// </summary>
-    private static void MoveToCurrentVersion(SqliteConnection db)
+    private static void MoveToCurrentVersion(SqliteConnection db, long fromVersion)
     {
         const string kept = "id, schema_version, start_ms, end_ms, start_text, end_text, duration_seconds, source, session_id, platform, activity_type, " +
                             "content_count, domain, url, title, category, confidence, uncertain, label_source, extra_json";
@@ -143,24 +141,31 @@ public sealed class SqliteEventStore : IDisposable
             cmd.ExecuteNonQuery();
         }
 
-        Run($"CREATE TABLE IF NOT EXISTS {LegacyTable} (id TEXT NOT NULL PRIMARY KEY, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, " +
-            "start_text TEXT NOT NULL, end_text TEXT NOT NULL, duration_seconds REAL NOT NULL, app TEXT, title TEXT);");
-        Run($"INSERT OR IGNORE INTO {LegacyTable} (id, start_ms, end_ms, start_text, end_text, duration_seconds, app, title) " +
-            "SELECT id, start_ms, end_ms, start_text, end_text, duration_seconds, app, title FROM events WHERE source = 'agent';");
-
-        Run(EventsTableSql("events_new"));
-        Run($"INSERT INTO events_new ({kept}) SELECT {kept} FROM events WHERE source = 'extension';");
-        Run("DROP TABLE events;");                      // its indexes go with it
-        Run("ALTER TABLE events_new RENAME TO events;");
-        foreach (var index in IndexSql) Run(index);
-
-        // nothing was ever archived: do not leave an empty table behind
-        using (var count = db.CreateCommand())
+        if (fromVersion < 4)
         {
-            count.Transaction = tx;
-            count.CommandText = $"SELECT COUNT(*) FROM {LegacyTable};";
-            if (Convert.ToInt64(count.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0) Run($"DROP TABLE {LegacyTable};");
+            Run($"CREATE TABLE IF NOT EXISTS {LegacyTable} (id TEXT NOT NULL PRIMARY KEY, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, " +
+                "start_text TEXT NOT NULL, end_text TEXT NOT NULL, duration_seconds REAL NOT NULL, app TEXT, title TEXT);");
+            Run($"INSERT OR IGNORE INTO {LegacyTable} (id, start_ms, end_ms, start_text, end_text, duration_seconds, app, title) " +
+                "SELECT id, start_ms, end_ms, start_text, end_text, duration_seconds, app, title FROM events WHERE source = 'agent';");
+
+            Run(EventsTableSql("events_new"));
+            Run($"INSERT INTO events_new ({kept}) SELECT {kept} FROM events WHERE source = 'extension';");
+            Run("DROP TABLE events;");                      // its indexes go with it
+            Run("ALTER TABLE events_new RENAME TO events;");
+            foreach (var index in IndexSql) Run(index);
+
+            // nothing was ever archived: do not leave an empty table behind
+            using (var count = db.CreateCommand())
+            {
+                count.Transaction = tx;
+                count.CommandText = $"SELECT COUNT(*) FROM {LegacyTable};";
+                if (Convert.ToInt64(count.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0) Run($"DROP TABLE {LegacyTable};");
+            }
         }
+
+        // Schema Version 5 addition: activity_periods table
+        Run(ActivityPeriodsTableSql);
+        foreach (var index in ActivityIndexSql) Run(index);
 
         Run($"PRAGMA user_version = {SchemaVersion};");
         tx.Commit();
@@ -213,11 +218,35 @@ public sealed class SqliteEventStore : IDisposable
         "CREATE INDEX idx_events_platform  ON events (platform, activity_type, start_ms);",
     ];
 
+    private const string ActivityPeriodsTableSql = """
+        CREATE TABLE IF NOT EXISTS activity_periods (
+          id               TEXT    NOT NULL PRIMARY KEY,
+          start_utc        TEXT    NOT NULL,
+          end_utc          TEXT    NOT NULL,
+          duration_seconds REAL    NOT NULL CHECK (duration_seconds >= 0),
+          category         TEXT    NOT NULL,
+          evidence_state   TEXT    NOT NULL,
+          status           TEXT    NOT NULL,
+          method           TEXT    NOT NULL,
+          app_process      TEXT,
+          has_media        INTEGER NOT NULL DEFAULT 0 CHECK (has_media IN (0,1)),
+          created_at_utc   TEXT    NOT NULL
+        );
+        """;
+
+    private static readonly string[] ActivityIndexSql =
+    [
+        "CREATE INDEX IF NOT EXISTS idx_activity_periods_range    ON activity_periods (start_utc, end_utc);",
+        "CREATE INDEX IF NOT EXISTS idx_activity_periods_category ON activity_periods (category);",
+    ];
+
     // user_version is set last, in the same transaction as the tables: a crash while creating leaves an empty (version 0) file.
     private static string[] Schema() =>
     [
         EventsTableSql("events"),
         .. IndexSql,
+        ActivityPeriodsTableSql,
+        .. ActivityIndexSql,
         "CREATE TABLE meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);",
         $"PRAGMA user_version = {SchemaVersion};",
     ];
@@ -281,6 +310,120 @@ public sealed class SqliteEventStore : IDisposable
         p["$dom"].Value = V(r.Domain); p["$url"].Value = V(r.Url); p["$title"].Value = V(r.Title);
         p["$cat"].Value = V(r.Category);
         p["$conf"].Value = V(r.Confidence); p["$unc"].Value = r.Uncertain ? 1 : 0; p["$ls"].Value = V(r.LabelSource); p["$extra"].Value = V(r.ExtraJson);
+    }
+
+    // ---- writing activity periods (Contract 4) -------------------------------------------------------------
+
+    public const string InsertActivitySql = """
+        INSERT OR IGNORE INTO activity_periods
+          (id, start_utc, end_utc, duration_seconds, category, evidence_state, status, method, app_process, has_media, created_at_utc)
+        VALUES
+          ($id, $st, $et, $dur, $cat, $ev, $stat, $meth, $app, $med, $created);
+        """;
+
+    private static readonly string[] InsertActivityParameters =
+        ["$id", "$st", "$et", "$dur", "$cat", "$ev", "$stat", "$meth", "$app", "$med", "$created"];
+
+    /// <summary>
+    /// Stores activity period records in one transaction. Policy A invariants are verified at the storage boundary:
+    /// an excluded period must have category "Other / Unknown", evidence_state "missing", app_process null, and has_media false.
+    /// Invalid records throw ArgumentException.
+    /// </summary>
+    public int AppendActivityPeriods(IReadOnlyList<Dla.Agent.Activity.Model.ActivityPeriod> periods)
+    {
+        if (periods.Count == 0) return 0;
+
+        // Verify all records before touching the database
+        foreach (var p in periods)
+        {
+            if (p.Status == Dla.Agent.Activity.Model.ActivityStatus.Excluded)
+            {
+                if (p.Category != Dla.Agent.Activity.Model.ActivityCategory.OtherUnknown ||
+                    p.EvidenceState != Dla.Agent.Activity.Model.EvidenceState.Missing ||
+                    p.Signals.AppProcess is not null ||
+                    p.Signals.HasMedia)
+                {
+                    throw new ArgumentException("Privacy Policy A violation at storage boundary: Excluded period metadata must be scrubbed.", nameof(periods));
+                }
+            }
+        }
+
+        var now = _clock().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+        lock (_lock)
+        {
+            ThrowIfDisposed();
+            using var tx = _db.BeginTransaction();
+            int inserted = 0;
+            using var cmd = _db.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = InsertActivitySql;
+            foreach (var name in InsertActivityParameters) cmd.Parameters.Add(new SqliteParameter(name, null));
+
+            foreach (var p in periods)
+            {
+                var par = cmd.Parameters;
+                par["$id"].Value = p.Id;
+                par["$st"].Value = p.Start.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+                par["$et"].Value = p.End.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+                par["$dur"].Value = p.DurationSeconds;
+                par["$cat"].Value = Dla.Agent.Activity.Model.ActivityCategoryExtensions.ToContractString(p.Category);
+                par["$ev"].Value = Dla.Agent.Activity.Model.EvidenceStateExtensions.ToContractString(p.EvidenceState);
+                par["$stat"].Value = Dla.Agent.Activity.Model.ActivityStatusExtensions.ToContractString(p.Status);
+                par["$meth"].Value = Dla.Agent.Activity.Model.ActivityMethodExtensions.ToContractString(p.Method);
+                par["$app"].Value = (object?)p.Signals.AppProcess ?? DBNull.Value;
+                par["$med"].Value = p.Signals.HasMedia ? 1 : 0;
+                par["$created"].Value = now;
+
+                if (cmd.ExecuteNonQuery() == 1) inserted++;
+            }
+
+            tx.Commit();
+            return inserted;
+        }
+    }
+
+    /// <summary>
+    /// Reads activity periods overlapping a given UTC time range, ordered by start_utc.
+    /// </summary>
+    public IReadOnlyList<Dla.Agent.Activity.Model.ActivityPeriod> ReadActivityPeriods(DateTimeOffset? from = null, DateTimeOffset? to = null)
+    {
+        lock (_lock)
+        {
+            ThrowIfDisposed();
+            var list = new List<Dla.Agent.Activity.Model.ActivityPeriod>();
+            using var cmd = _db.CreateCommand();
+            var sql = "SELECT id, start_utc, end_utc, duration_seconds, category, evidence_state, status, method, app_process, has_media FROM activity_periods WHERE 1=1";
+            if (from is { } f)
+            {
+                sql += " AND end_utc > $from";
+                cmd.Parameters.AddWithValue("$from", f.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"));
+            }
+            if (to is { } t)
+            {
+                sql += " AND start_utc < $to";
+                cmd.Parameters.AddWithValue("$to", t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"));
+            }
+            sql += " ORDER BY start_utc, id;";
+            cmd.CommandText = sql;
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var id = reader.GetString(0);
+                var start = DateTimeOffset.Parse(reader.GetString(1));
+                var end = DateTimeOffset.Parse(reader.GetString(2));
+                var dur = reader.GetDouble(3);
+                Dla.Agent.Activity.Model.ActivityCategoryExtensions.TryParseContract(reader.GetString(4), out var cat);
+                Dla.Agent.Activity.Model.EvidenceStateExtensions.TryParseContract(reader.GetString(5), out var ev);
+                Dla.Agent.Activity.Model.ActivityStatusExtensions.TryParseContract(reader.GetString(6), out var st);
+                Dla.Agent.Activity.Model.ActivityMethodExtensions.TryParseContract(reader.GetString(7), out var meth);
+                var app = reader.IsDBNull(8) ? null : reader.GetString(8);
+                var med = reader.GetInt32(9) == 1;
+
+                list.Add(new Dla.Agent.Activity.Model.ActivityPeriod(id, start, end, dur, cat, ev, st, meth, new Dla.Agent.Activity.Model.ActivitySignals(app, med)));
+            }
+            return list;
+        }
     }
 
     // ---- reading ------------------------------------------------------------------------------------------------------------
@@ -379,6 +522,14 @@ public sealed class SqliteEventStore : IDisposable
                 cmd.CommandText = "DELETE FROM events WHERE end_ms < $cutoff;";
                 cmd.Parameters.AddWithValue("$cutoff", cutoff);
                 deleted = cmd.ExecuteNonQuery();
+
+                // Retention for activity_periods table
+                var cutoffIso = RetentionCutoff().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+                using var actCmd = _db.CreateCommand();
+                actCmd.Transaction = tx;
+                actCmd.CommandText = "DELETE FROM activity_periods WHERE end_utc < $actCutoff;";
+                actCmd.Parameters.AddWithValue("$actCutoff", cutoffIso);
+                deleted += actCmd.ExecuteNonQuery();
 
                 using var archived = _db.CreateCommand();
                 archived.Transaction = tx;

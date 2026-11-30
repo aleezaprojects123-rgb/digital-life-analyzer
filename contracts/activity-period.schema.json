@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dla:contracts:activity-period.schema.json",
+  "title": "DLA activity period (Contract 4, schema_version 1)",
+  "description": "One recorded desktop activity period, produced by the local Activity Categorization subsystem. It represents functional human activity on the PC. Privacy Policy A: Excluded records retain only start, end, duration and neutral schema fields with category 'Other / Unknown', status 'excluded', evidence_state 'missing', app_process null, and has_media false. No window titles, OCR text, or identifying context may ever be retained.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "start",
+    "end",
+    "duration_seconds",
+    "category",
+    "evidence_state",
+    "status",
+    "method",
+    "signals"
+  ],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "id": {
+      "description": "Unique period id. A UUID v4 string with act- prefix is standard.",
+      "type": "string",
+      "pattern": "^act-[0-9a-fA-F-]{36}$"
+    },
+    "start": { "$ref": "#/$defs/utcTime" },
+    "end": { "$ref": "#/$defs/utcTime" },
+    "duration_seconds": {
+      "description": "end minus start, in seconds (fractional seconds permitted).",
+      "type": "number",
+      "minimum": 0
+    },
+    "category": {
+      "description": "Functional activity category.",
+      "enum": [
+        "Education",
+        "Work & Productivity",
+        "Entertainment",
+        "Social Media",
+        "News & Information",
+        "Communication",
+        "Gaming",
+        "Shopping",
+        "Other / Unknown"
+      ]
+    },
+    "evidence_state": {
+      "description": "Qualitative evidence state supporting classification.",
+      "enum": ["strong", "moderate", "weak", "conflicting", "missing"]
+    },
+    "status": {
+      "description": "Lifecycle status of the activity period.",
+      "enum": ["classified", "reused", "inferred", "uncertain", "excluded"]
+    },
+    "method": {
+      "description": "Classification method used. Limited to rules and manual initially.",
+      "enum": ["rules", "manual"]
+    },
+    "signals": {
+      "description": "Sanitized contextual signals container.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app_process", "has_media"],
+      "properties": {
+        "app_process": {
+          "description": "Sanitized lowercase application process name without .exe, or null.",
+          "type": ["string", "null"],
+          "pattern": "^[a-z0-9._-]+$"
+        },
+        "has_media": {
+          "description": "Whether active media playback was detected.",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "Privacy Policy A Invariant: When status is 'excluded', category must be 'Other / Unknown', evidence_state must be 'missing', app_process must be null, and has_media must be false.",
+      "if": {
+        "properties": { "status": { "const": "excluded" } }
+      },
+      "then": {
+        "properties": {
+          "category": { "const": "Other / Unknown" },
+          "evidence_state": { "const": "missing" },
+          "signals": {
+            "properties": {
+              "app_process": { "type": "null" },
+              "has_media": { "const": false }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "utcTime": {
+      "description": "An ISO-8601 UTC timestamp ending in Z.",
+      "type": "string",
+      "pattern": "^20\\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d+)?Z$"
+    }
+  }
+}
