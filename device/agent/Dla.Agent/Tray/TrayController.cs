@@ -14,8 +14,8 @@ namespace Dla.Agent.Tray;
 ///   "Quit"                            removes the icon and lets the program end.
 ///
 /// Only AgentHost creates this class, and only after the consent gate says yes. Nothing exists in the tray until
-/// Show() is called. The toggle changes only <see cref="AgentState"/>: nothing is tracked yet. The dashboard item never
-/// starts a browser by itself: only a click on it does, and then through <see cref="IDashboard"/>.
+/// Show() is called. The toggle changes only <see cref="AgentState"/>; website tracking and screen capture both obey it.
+/// The dashboard item never starts a browser by itself: only a click on it does, and then through <see cref="IDashboard"/>.
 ///
 /// EXACTLY ONE ICON PER PROCESS. The Windows icon is created lazily inside Show(), and a process-wide slot allows
 /// only one controller to own it. A second Show() (on the same controller or on another one) does nothing. Dispose
@@ -27,7 +27,7 @@ public sealed class TrayController : ITray
     public const string DashboardMissingLabel = "Open dashboard (files not found)";
     public const string DashboardNotRunningLabel = "Open dashboard (not running)";
     public const string QuitLabel = "Quit";
-    public const string ToolTip = "Digital Life Analyzer (tracking not built yet)";
+    public const string ToolTip = "Digital Life Analyzer (reads your screen while tracking is on)";
 
     private static int s_iconOwners;   // 0 or 1: whether some controller in this process owns the one tray icon
 

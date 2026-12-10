@@ -125,9 +125,9 @@ public class TrayControllerTests
     }
 
     [Fact]
-    public void The_tooltip_does_not_claim_that_tracking_works()
+    public void The_tooltip_says_that_the_screen_is_read_while_tracking_is_on()
     {
-        Assert.Contains("tracking not built yet", TrayController.ToolTip);
+        Assert.Contains("reads your screen while tracking is on", TrayController.ToolTip);
     }
 
     [Fact]

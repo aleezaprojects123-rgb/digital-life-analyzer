@@ -1,5 +1,8 @@
 # Contract 1: Event schema (version 1)
 
+> **PENDING TEAMMATE APPROVAL: DO NOT PUSH YET.** The screen capture revision of 10 Dec 2026 (see "Screen capture and activity periods", and the
+> rules marked *Changed 10 Dec 2026*) changes this shared contract and needs approval from both Aleeza and Fatima before it is pushed.
+
 Status: **revised for the extension-only architecture; needs Fatima's approval** (this is a shared file: any change needs approval from both Aleeza and Fatima).
 The machine-readable version is [event.schema.json](event.schema.json). If the two ever disagree, fix them together.
 
@@ -7,6 +10,17 @@ The machine-readable version is [event.schema.json](event.schema.json). If the t
 desktop (`agent`) events, `app`, `idle` or `presence`, and it now lists the fields the browser event really has (`platform`, `activity_type`, `content_count`, `session_id`).
 `switched_count` and `browser_idle` were tried and removed; they are not part of the event. The sections "Rules from the PRD" and "Team decisions" below follow
 [CLAUDE.md](../CLAUDE.md) except where they are marked as removed.
+
+## Screen capture and activity periods (added 10 Dec 2026, pending approval)
+
+The local program now also reads the screen. This does **not** change the event fields below: events still come only from the extension.
+
+- While tracking is on and the user has accepted the current consent text (version 3), the program screenshots the window in front every few seconds and reads it with Windows OCR.
+- The screenshot and the text are processed **in memory only**. They are never written to disk, the database or a log, and never sent anywhere.
+- What is stored is an **activity period**, in its own SQLite table, described by [activity-period.schema.json](activity-period.schema.json): start, end, duration, category (nine categories), evidence state, status, method, program name, and whether media was playing.
+- No screenshot is taken while tracking is paused, the PC is locked, or consent is missing or outdated. An **excluded program** is never screenshotted; only the start and end time are kept, without its name.
+- Screen capture reads whatever is visible, including private (incognito) windows, hidden sites, messages and typed text. It cannot tell them apart.
+- Activity periods are deleted after 30 days, stay on the PC, and are never added to website totals.
 
 ## Purpose
 
@@ -151,7 +165,7 @@ All examples use made-up test data.
 - `duration_seconds` equals `end` minus `start`.
 - `domain` is the domain only (for example `youtube.com`), lowercase.
 - `title` is stored only when permitted and may be `null` or masked. Sensitive titles are masked.
-- Page text, message bodies, screenshots, keystrokes and typed text are never stored.
+- Page text, message bodies, screenshots, keystrokes and typed text are never stored. (Screen capture reads screenshots in memory; see "Screen capture and activity periods".)
 
 ### URL
 - `url` is a **sanitized URL**: scheme, domain and path.
@@ -168,13 +182,13 @@ All examples use made-up test data.
 - Periods can overlap only if two windows report at once. Time totals use the union of the periods, so an overlap is counted once.
 
 ### Rules from the PRD (fixed)
-1. All events come from the browser extension and share this one schema (`contracts/event-schema.md`) (F1). *(Changed: the desktop agent was removed, so there is nothing to merge them with.)*
+1. All events come from the browser extension and share this one schema (`contracts/event-schema.md`) (F1). *(Changed: screen capture produces activity periods, a separate record that is not an event and is not merged with events.)*
 2. Events are stored only on the PC in SQLite, auto-deleted after 30 days, and survive restarts (F4).
 3. *(Removed: idle time is no longer measured. A period counts as the time the page was in front.)*
-4. Every label has a category (Study, Work, Entertainment, Social Media, Other) and a confidence. Low confidence falls back to uncertain `Other`. No screenshots or OCR (F6).
-5. No screenshots, keystrokes or typed text. Page text is read only on the device, never uploaded and not stored (only the label is kept).
-6. Hidden sites are skipped before anything is read (F7).
-7. Only encrypted summaries leave the PC, never raw events or page text (F8).
+4. Every label has a category (Study, Work, Entertainment, Social Media, Other) and a confidence. Low confidence falls back to uncertain `Other` (F6). *(Changed 10 Dec 2026: the "no screenshots or OCR" part was dropped; see rule 5.)*
+5. *(Changed 10 Dec 2026.)* No keystroke logging. Screenshots and the text read from them are used only in memory on the device, never stored and never uploaded (only the label and program name are kept).
+6. Hidden sites are skipped by the extension before anything is read (F7). *(Gap: screen capture does not know about hidden sites.)*
+7. Only encrypted summaries leave the PC, never raw events, screenshots or page text (F8).
 
 ### Team decisions (agreed 26 Oct 2026, not in the PRD)
 1. **URL:** the extension stores a sanitized URL: scheme, domain and path only. Query string and fragment are always removed. Long random-looking path segments and known sensitive patterns (reset or login tokens, session ids, email or account ids) are masked with `*`. Cleaning happens inside the extension before anything is sent. The URL stays on the PC and is never synced. `domain` is kept too, and reports use `domain`.
@@ -183,12 +197,12 @@ All examples use made-up test data.
 4. **Other:** `Other` with `uncertain: true` is a last resort, used only when the activity cannot reasonably be identified from the available context.
 5. **Categorization:** use the available context (domain, URL, permitted title, time of day) instead of basic guesses. If the model is off, rules fill the category with `label_source: "rules"`.
 6. **Hidden sites:** no event is recorded at all.
-7. **Private/incognito windows:** not recorded.
-8. **Privacy:** never read message bodies, inboxes, DMs, input fields or typed text. Mask sensitive titles.
+7. **Private/incognito windows:** the extension records nothing. *(Changed 10 Dec 2026: screen capture reads them like any other window, because it cannot tell them apart.)*
+8. **Privacy:** the extension never reads message bodies, inboxes, DMs, input fields or typed text. Mask sensitive titles. *(Changed 10 Dec 2026: screen capture reads whatever is visible, including these, in memory only.)*
 
 ### How these rules show up in an event
 - **Labels:** `category`, `confidence` and `label_source` are added later by the on-device AI, so they are `null` until then. If `confidence` is below the threshold, `category` is `Other` and `uncertain` is `true`. If the model is off, rules fill `category` and `label_source` is `"rules"`.
-- **Hidden sites, private windows:** they produce no event at all, so there is nothing in the data to filter out later.
+- **Hidden sites, private windows:** they produce no event at all, so there is nothing in the data to filter out later. (They can still be inside a screen capture activity period, which holds no address or title.)
 - **Retention:** events older than 30 days are deleted automatically.
 
 ## Decisions

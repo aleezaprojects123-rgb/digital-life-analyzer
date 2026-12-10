@@ -1,4 +1,5 @@
 using System.Windows.Forms;
+using Dla.Agent.Activity.Tracking;
 using Dla.Agent.Consent;
 using Dla.Agent.Dashboard;
 using Dla.Agent.Link;
@@ -47,10 +48,12 @@ internal static class Program
 
         // The tray and the local status link (for the browser extension) are created by AgentHost, and only after the consent gate says yes.
         //
-        // SCREEN CAPTURE IS OFF ON PURPOSE. Activity categorization (Activity/Tracking/ActivityPipeline.cs: screenshots of the window in front,
-        // OCR, and the name of that app) starts only if createActivityPipeline: is passed to AgentHost below.
-        // BEFORE enabling it, the consent text (Consent/ConsentText.cs) MUST be updated and its Version raised, so everyone is asked again:
-        // it currently promises "No screenshots" and that nothing about other programs is recorded. CLAUDE.md says the same and must change too.
+        // SCREEN CAPTURE IS ON (createActivityPipeline below): screenshots of the window in front, OCR, and the name of that program.
+        // It starts only inside AgentHost.TryStart, after consent to the CURRENT text (ConsentText.Version), and the privacy gate checks
+        // consent, pause, screen lock and excluded programs again before every screenshot. If what is captured ever changes, change the
+        // consent text and raise its Version, so everyone is asked again.
+        Dla.Agent.Storage.IActivityPeriodStore? activityStore = null;     // set when the link opens the database
+        Func<bool>? hasMediaProvider = null;
         using var host = new AgentHost(
             gate,
             createTray: () => new TrayController(state, dashboard),
@@ -63,16 +66,32 @@ internal static class Program
                     log: log);
                 var (sink, upkeep) = Dla.Agent.Storage.EventStorageFactory.Create(store.DataDir, JsonlEventSink.DefaultEventsFilePath(), log);
                 // Reports are read from the same database the events are written to; with only the older log file there is no database to report from.
-                Dla.Agent.Reports.IReportService? reports = sink is Dla.Agent.Storage.SqliteEventSink db
-                    ? new Dla.Agent.Reports.ReportService(new Dla.Agent.Reports.ReportGenerator(db.Store))
-                    : null;
+                Dla.Agent.Reports.IReportService? reports = null;
+                if (sink is Dla.Agent.Storage.SqliteEventSink db)
+                {
+                    activityStore = db.Store;
+                    hasMediaProvider = () =>
+                    {
+                        var now = DateTimeOffset.UtcNow;
+                        return media.Timeline.Overlapping(now.AddSeconds(-3), now, now)
+                            .Any(s => string.Equals(s.State.Playback, "playing", StringComparison.OrdinalIgnoreCase));
+                    };
+                    reports = new Dla.Agent.Reports.ReportService(new Dla.Agent.Reports.ReportGenerator(db.Store));
+                }
                 var ui = Dla.Agent.Link.UiAccess.Create(store.DataDir, log);     // the secret the separate window reads to ask for reports
                 // The dashboard files are served with the CURRENT secret in the page (asked for on every request), so the page can ask for reports.
                 var files = new Dla.Agent.Dashboard.StaticFiles(uiFolder, () => ui?.Token, log);
                 return new LocalStatusLink(AgentLinkConfig.Load(store.DataDir), status, log, sink: sink, media: media, owned: upkeep, reports: reports, ui: ui, files: files);
             },
             log: log,
-            startup: new StartupRegistration(new RunKeyEntry(), log: log));     // the ONE start-with-Windows entry, set up only after consent
+            startup: new StartupRegistration(new RunKeyEntry(), log: log),     // the ONE start-with-Windows entry, set up only after consent
+            createActivityPipeline: () =>
+            {
+                if (activityStore is null) return null;     // no database: there is nowhere to keep a result, so nothing is captured
+                var pipeline = new ActivityPipeline(gate, state, store.DataDir, activityStore, hasMediaProvider, log);
+                pipeline.Start();
+                return pipeline;
+            });
         hostForDashboard = host;
 
         // The icon is removed and the link is closed on every way out: Quit, logoff or shutdown, a crash, application exit and process exit.

@@ -24,6 +24,7 @@ public sealed class ActivityPipeline : IDisposable
     private readonly WindowsOcrService _ocrService;
     private readonly ActivityCaptureCoordinator _coordinator;
     private readonly ActivityPeriodRecorder _recorder;
+    private readonly AgentState _agentState;
     private bool _started;
     private bool _disposed;
 
@@ -39,6 +40,7 @@ public sealed class ActivityPipeline : IDisposable
         ArgumentNullException.ThrowIfNull(agentState);
         ArgumentNullException.ThrowIfNull(store);
 
+        _agentState = agentState;
         _lockMonitor = new SessionLockMonitor(log: log);
         _excludedPolicy = new ExcludedAppPolicy(dataDir, log: log);
         _vetoGate = new PrivacyVetoGate(consentGate, agentState, _lockMonitor, _excludedPolicy);
@@ -76,14 +78,22 @@ public sealed class ActivityPipeline : IDisposable
         if (_disposed || _started) return;
         _started = true;
         _recorder.Attach(_foregroundMonitor, _coordinator);
+        _agentState.Changed += OnTrackingChanged;
         _coordinator.Start();
         _foregroundMonitor.Start();
+    }
+
+    /// <summary>Pausing ends the current period at once, instead of at the next poll.</summary>
+    private void OnTrackingChanged(object? sender, EventArgs e)
+    {
+        if (!_agentState.TrackingEnabled) _recorder.Flush(DateTimeOffset.UtcNow);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        _agentState.Changed -= OnTrackingChanged;
 
         _foregroundMonitor.Dispose();
         _coordinator.Dispose();

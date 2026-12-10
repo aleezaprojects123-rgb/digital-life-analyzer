@@ -316,8 +316,12 @@ public sealed class ActivityCaptureCoordinator : IActivityCaptureCoordinator
                     }
                 }
 
+                // 10a. Reading the screenshot takes a moment. If tracking was paused, consent withdrawn, the PC locked or the
+                // program excluded meanwhile, drop the result: it is neither classified nor recorded.
+                freshVeto = _vetoGate.Evaluate(obs.ProcessName);
+
                 // 10b. Classify in memory before OCR text is disposed
-                if (_classifier is not null)
+                if (freshVeto.IsAllowed && _classifier is not null)
                 {
                     hasMedia = _hasMediaProvider?.Invoke() ?? false;
                     classification = _classifier.Classify(obs.ProcessName, ocrResult, hasMedia);

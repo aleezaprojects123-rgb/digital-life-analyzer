@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Dla.Agent.Consent;
 using Dla.Agent.Ui;
@@ -101,22 +100,63 @@ public class ConsentTextTests
     private static readonly string Body = ConsentText.Body;
 
     [Fact]
-    public void The_version_is_a_constant_and_is_2_after_app_names_and_start_with_Windows_were_added_to_the_text()
+    public void The_version_is_a_constant_and_is_3_after_screen_capture_was_turned_on()
     {
-        Assert.Equal(2, ConsentText.Version);
+        Assert.Equal(3, ConsentText.Version);
     }
 
     [Fact]
-    public void The_text_says_what_is_recorded_websites_and_media_titles_and_no_desktop_programs()
+    public void The_text_says_what_is_recorded_websites_and_media_titles()
     {
         Assert.Contains("domain", Body);
         Assert.Contains("cleaned-up web address", Body);
         Assert.Contains("page title", Body);
-        Assert.Contains("incognito", Body);
-        Assert.Contains("Nothing about the other programs on this PC is recorded: only websites in Chrome and Edge.", Body);
-        Assert.DoesNotContain("The program you are using", Body);           // the desktop tracker is gone: no program names are recorded
-        Assert.DoesNotContain("WINWORD", Body);
+        Assert.Contains("These website records never include private (incognito) windows.", Body);
         Assert.Contains("the title, artist and album that Windows media controls show", Body);
+    }
+
+    [Fact]
+    public void The_text_says_up_front_that_the_active_window_is_screenshotted_and_read_with_OCR()
+    {
+        Assert.Contains("THIS APP TAKES SCREENSHOTS", Body);
+        Assert.Contains("takes a screenshot of the window you are using", Body);
+        Assert.Contains("OCR", Body);
+        Assert.Contains("every program on this PC", Body);
+        Assert.True(Body.IndexOf("SCREENSHOTS", StringComparison.Ordinal) < Body.IndexOf("WEBSITES", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_text_says_screenshot_and_text_stay_in_memory_and_only_category_program_and_timing_are_stored()
+    {
+        Assert.Contains("processed in this PC's memory only. They are never saved and never sent anywhere.", Body);
+        Assert.Contains("Only this is stored: the category", Body);
+        Assert.Contains("the name of the program", Body);
+    }
+
+    [Fact]
+    public void The_text_is_honest_that_messages_typed_text_and_private_windows_can_be_read()
+    {
+        Assert.Contains("Everything visible in that window is read, including messages, email, documents, anything you have typed", Body);
+        Assert.Contains("Private (incognito) browser windows are read too", Body);
+    }
+
+    [Fact]
+    public void The_text_explains_excluding_programs_and_deleting_records()
+    {
+        Assert.Contains("excluded-apps.json", Body);
+        Assert.Contains("No program is excluded until you add it.", Body);
+        Assert.Contains("There is no delete button yet.", Body);
+    }
+
+    [Fact]
+    public void The_old_promises_that_are_no_longer_true_are_gone()
+    {
+        foreach (var untrue in new[]
+        {
+            "No screenshots.", "NOT ACTIVE YET", "Nothing about the other programs on this PC is recorded",
+            "never reads your messages", "no typed text", "Private (incognito) windows are never recorded", "audit log",
+        })
+            Assert.DoesNotContain(untrue, Body);
     }
 
     [Fact]
@@ -139,30 +179,6 @@ public class ConsentTextTests
     }
 
     [Fact]
-    public void The_text_matches_CLAUDE_md_on_page_text_it_is_never_stored_and_never_uploaded()
-    {
-        Assert.Contains("Later versions may read page or document text on this PC only to work out a category.", Body);
-        Assert.Contains("That text is never stored and never uploaded; only the category label is kept.", Body);
-        Assert.DoesNotContain("and logged", Body);
-        Assert.DoesNotContain("In the future the app may read", Body);   // the old wording is gone
-    }
-
-    [Fact]
-    public void The_text_promises_an_audit_note_each_time_page_text_is_read_with_time_and_site_or_app_but_no_text()
-    {
-        Assert.Contains("Each time it is read, a note that it was read (time and site or app, no text) is added to your audit log.", Body);
-    }
-
-    [Fact]
-    public void Only_the_page_text_section_is_still_marked_NOT_ACTIVE_YET()
-    {
-        var lines = Body.Replace("\r\n", "\n").Split('\n');
-        Assert.Contains("TEXT ON THE PAGE (NOT ACTIVE YET)", lines);
-        Assert.DoesNotContain("NOT ACTIVE YET", lines);        // the app names section is gone: that feature is active and described above
-        Assert.Single(Regex.Matches(Body, "NOT ACTIVE YET"));
-    }
-
-    [Fact]
     public void The_text_says_data_stays_on_this_PC_for_30_days_and_only_encrypted_summaries_ever_leave()
     {
         Assert.Contains("stay on this PC", Body);
@@ -180,12 +196,13 @@ public class ConsentTextTests
     }
 
     [Fact]
-    public void The_text_promises_no_screenshots_keystrokes_or_typed_text_and_that_tracking_is_optional()
+    public void The_text_promises_no_saved_screenshots_or_keystroke_logging_and_that_tracking_is_optional()
     {
-        Assert.Contains("No screenshots", Body);
-        Assert.Contains("No keystrokes and no typed text", Body);
+        Assert.Contains("It never saves a screenshot or the text read from it.", Body);
+        Assert.Contains("No keystroke logging", Body);
         Assert.Contains("optional", Body);
         Assert.Contains("pause or stop it from the tray icon", Body);
+        Assert.Contains("Pausing stops the screenshots at once.", Body);
         Assert.Contains("If you decline or close this window, nothing is recorded and nothing is saved", Body);
         Assert.Contains("Opening the app is not consent", Body);
     }

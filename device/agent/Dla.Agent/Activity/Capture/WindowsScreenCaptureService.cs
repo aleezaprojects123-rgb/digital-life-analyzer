@@ -145,7 +145,7 @@ public sealed class WindowsScreenCaptureService : IScreenCaptureService
         if (!string.IsNullOrWhiteSpace(expectedProcessName) &&
             !string.Equals(expectedProcessName, actualProcessName, StringComparison.OrdinalIgnoreCase))
         {
-            _log?.Write($"Capture skipped: foreground process name mismatch (expected '{expectedProcessName}', actual '{actualProcessName}').");
+            _log?.Write("Capture skipped: another program came to the front.");   // no names: one of them may be excluded
             return false;
         }
 
@@ -153,7 +153,7 @@ public sealed class WindowsScreenCaptureService : IScreenCaptureService
         var veto = _vetoGate.Evaluate(actualProcessName);
         if (!veto.IsAllowed)
         {
-            _log?.Write($"Capture skipped: privacy veto for active window '{actualProcessName}' ({veto.Reason}).");
+            _log?.Write($"Capture skipped: privacy veto for the active window ({veto.Reason}).");
             return false;
         }
 
@@ -204,7 +204,7 @@ public sealed class WindowsScreenCaptureService : IScreenCaptureService
         var veto = _vetoGate.Evaluate(actualProcessName);
         if (!veto.IsAllowed)
         {
-            _log?.Write($"Explicit window capture skipped: privacy veto for window process '{actualProcessName}' ({veto.Reason}).");
+            _log?.Write($"Explicit window capture skipped: privacy veto ({veto.Reason}).");
             return false;
         }
 
