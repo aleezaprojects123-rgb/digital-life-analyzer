@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Dla.Agent.Reports;
 
 public enum ReportKind { Weekly, Monthly, Daily }
@@ -50,7 +52,8 @@ public sealed record ActivityReport(
     ReportStatus Status,
     IReadOnlyList<WeeklyReportEntry> Weeks,
     IReadOnlyList<PlatformLinks> Links,
-    SiteList Sites)
+    SiteList Sites,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivityBreakdown? Activity = null)
 {
     public PlatformTotal PlatformTotal(string platform) =>
         Platforms.First(p => string.Equals(p.Platform, platform, StringComparison.OrdinalIgnoreCase));

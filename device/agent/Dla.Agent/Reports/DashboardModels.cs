@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Dla.Agent.Reports;
 
 /// <summary>One platform on the daily dashboard: all its time today (feed, search and navigation included) and its content counts.</summary>
@@ -13,7 +15,8 @@ public sealed record DashboardPlatform(string Platform, double TotalSeconds, IRe
 /// Content keys: instagram reels; youtube shorts and videos; tiktok videos; facebook reels.
 /// </summary>
 public sealed record DashboardToday(DateOnly Date, double TotalSeconds, IReadOnlyList<DashboardPlatform> Platforms, double OtherPlatformsSeconds,
-    IReadOnlyList<PlatformLinks> Links, SiteList Sites)
+    IReadOnlyList<PlatformLinks> Links, SiteList Sites,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivityBreakdown? Activity = null)
 {
     public DashboardPlatform Platform(string name) => Platforms.First(p => string.Equals(p.Platform, name, StringComparison.OrdinalIgnoreCase));
 
@@ -31,6 +34,6 @@ public sealed record DashboardToday(DateOnly Date, double TotalSeconds, IReadOnl
         };
 
         var platforms = day.Platforms.Select(p => new DashboardPlatform(p.Platform, p.Seconds, content[p.Platform])).ToList();
-        return new DashboardToday(day.FirstDay, day.TotalSeconds, platforms, day.OtherPlatformsSeconds, day.Links, day.Sites);
+        return new DashboardToday(day.FirstDay, day.TotalSeconds, platforms, day.OtherPlatformsSeconds, day.Links, day.Sites, day.Activity);
     }
 }

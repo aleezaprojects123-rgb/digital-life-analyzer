@@ -21,10 +21,12 @@ public sealed class AgentHost : IDisposable
     private readonly Func<ITray> _createTray;
     private readonly Func<IAgentLink>? _createLink;
     private readonly Func<ForegroundMonitor>? _createForegroundMonitor;
+    private readonly Func<IDisposable?>? _createActivityPipeline;
     private readonly IAgentLog? _log;
     private ITray? _tray;
     private IAgentLink? _link;
     private ForegroundMonitor? _foregroundMonitor;
+    private IDisposable? _activityPipeline;
     private readonly IStartupRegistration? _startup;
     private readonly object _gate = new();   // Stop may be called from an exit signal on another thread
 
@@ -34,19 +36,22 @@ public sealed class AgentHost : IDisposable
     /// <param name="log">Status log for reporting failures. Optional.</param>
     /// <param name="startup">The one start-with-Windows entry. Set up only after consent, removed when there is no consent. Optional.</param>
     /// <param name="createForegroundMonitor">Creates the foreground window monitor. Called only after consent. Optional.</param>
+    /// <param name="createActivityPipeline">Creates and starts the activity categorization pipeline. Called only after consent. Optional.</param>
     public AgentHost(
         IConsentGate consent,
         Func<ITray> createTray,
         Func<IAgentLink>? createLink = null,
         IAgentLog? log = null,
         IStartupRegistration? startup = null,
-        Func<ForegroundMonitor>? createForegroundMonitor = null)
+        Func<ForegroundMonitor>? createForegroundMonitor = null,
+        Func<IDisposable?>? createActivityPipeline = null)
     {
         _startup = startup;
         _consent = consent;
         _createTray = createTray;
         _createLink = createLink;
         _createForegroundMonitor = createForegroundMonitor;
+        _createActivityPipeline = createActivityPipeline;
         _log = log;
     }
 
@@ -60,6 +65,9 @@ public sealed class AgentHost : IDisposable
 
     /// <summary>The foreground monitor, once started. null until the user has consented (or when no monitor was supplied).</summary>
     public ForegroundMonitor? ForegroundMonitor => _foregroundMonitor;
+
+    /// <summary>The activity categorization pipeline, once started. null until consent (or when none was supplied).</summary>
+    public IDisposable? ActivityPipeline => _activityPipeline;
 
     /// <returns>True if the agent is running. False if consent was not given, in which case nothing was created.</returns>
     public bool TryStart()
@@ -86,6 +94,7 @@ public sealed class AgentHost : IDisposable
             _tray = tray;
             StartLink();
             StartForegroundMonitor();
+            StartActivityPipeline();
             _startup?.Ensure();                           // consent is on record: DLA starts again at the next sign-in
             return true;
         }
@@ -125,11 +134,27 @@ public sealed class AgentHost : IDisposable
         }
     }
 
-    /// <summary>Removes the tray icon, closes the link, and disposes the foreground monitor. Safe to call any number of times, from any exit path.</summary>
+    /// <summary>The activity categorization pipeline is optional: if it cannot start, the rest of the agent carries on.</summary>
+    private void StartActivityPipeline()
+    {
+        if (_createActivityPipeline is null) return;
+        try
+        {
+            _activityPipeline = _createActivityPipeline();
+        }
+        catch (Exception ex)
+        {
+            _log?.Write($"ActivityPipeline failed to start ({ex.GetType().Name}): activity categorization disabled.");
+        }
+    }
+
+    /// <summary>Removes the tray icon, closes the link, and disposes the activity pipeline and foreground monitor. Safe to call any number of times, from any exit path.</summary>
     public void Stop()
     {
         lock (_gate)
         {
+            _activityPipeline?.Dispose();
+            _activityPipeline = null;
             _foregroundMonitor?.Dispose();
             _foregroundMonitor = null;
             _link?.Dispose();

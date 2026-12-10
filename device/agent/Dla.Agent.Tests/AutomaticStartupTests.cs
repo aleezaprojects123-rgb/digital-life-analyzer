@@ -263,13 +263,14 @@ public class AutomaticStartupFlowTests
     [Fact]
     public void Nothing_in_the_program_starts_or_looks_for_any_other_process()
     {
-        // the extension is the only collector: the program has no process launcher, no tracker and no foreground-window code
+        // the program has no external process launcher, no tracker supervisor, and no input hooks;
+        // foreground detection for Activity Categorization is isolated to WindowsForegroundWindowDetector/WindowsGdiCaptureAdapter.
         var agent = typeof(AgentHost).Assembly;
         var names = string.Join("\n", agent.GetTypes().Select(t => t.FullName));
-        foreach (var gone in new[] { "Tracker", "Supervisor", "Python", "Foreground" })
+        foreach (var gone in new[] { "Tracker", "Supervisor", "Python" })
             Assert.DoesNotContain(gone, names, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(agent.GetTypes().SelectMany(t => t.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)),
-            m => m.Name.Contains("GetForegroundWindow", StringComparison.OrdinalIgnoreCase) || m.Name.Contains("GetLastInputInfo", StringComparison.OrdinalIgnoreCase));
+            m => m.Name.Contains("GetLastInputInfo", StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -289,6 +290,8 @@ public class AutomaticCollectionTests : IDisposable
     private string Jsonl => Path.Combine(_t.Root, "events.jsonl");
     private string DbPath => Path.Combine(_t.DataDir, EventStorageFactory.DatabaseFileName);
 
+    private static readonly DateTimeOffset FixedClock = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
+
     private static string Event(string id) =>
         $$"""{"schema_version":"1","id":"{{id}}","start":"2026-10-31T10:00:00Z","end":"2026-10-31T10:00:20Z","duration_seconds":20,"source":"extension","platform":"unknown","domain":"example.org","url":"https://example.org/p","title":"Example","activity_type":"webpage","content_count":0,"session_id":null,"category":null,"confidence":null,"uncertain":false,"label_source":null}""";
 
@@ -304,7 +307,7 @@ public class AutomaticCollectionTests : IDisposable
     private (LocalStatusLink Link, IDisposable? Upkeep, int Port) StartLink(FakeGate gate, AgentState state, FakeLog? log = null)
     {
         var port = LinkTestData.FreePort();
-        var (sink, upkeep) = EventStorageFactory.Create(_t.DataDir, Jsonl, log);
+        var (sink, upkeep) = EventStorageFactory.Create(_t.DataDir, Jsonl, log, () => FixedClock);
         var link = new LocalStatusLink(LinkTestData.Config(port, LinkTestData.ChromeId), new AgentStatusProvider(gate, state), log, sink, owned: upkeep);
         Assert.True(link.Start());
         return (link, upkeep, port);

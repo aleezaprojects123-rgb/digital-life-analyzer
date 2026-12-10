@@ -272,3 +272,19 @@ button.titles-more:hover { text-decoration: underline; }
   .donut { width: 160px; height: 160px; }
   .donut::before { width: 100px; height: 100px; }
 }
+
+/* ---- activity periods (separate from website cards) ---- */
+.activity-card { margin-top: 16px; }
+.activity-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.activity-note { margin: 4px 0 0; }
+.activity-totals { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.activity-totals strong { font-size: 18px; color: var(--ink); }
+.activity-excluded { font-size: 12px; color: var(--muted); }
+.activity-categories { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.activity-cat-row { display: grid; gap: 5px; }
+.activity-cat-top { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.activity-cat-name { font-weight: 600; }
+.activity-cat-meta { color: var(--muted); font-size: 12px; }
+.activity-cat-track { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.activity-cat-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+.activity-periods-wrap { margin-top: 14px; }

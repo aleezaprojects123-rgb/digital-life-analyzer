@@ -21,7 +21,7 @@ public readonly record struct AppendResult(int Inserted, int Duplicates, int Rej
 /// A damaged file is moved aside (dla.db.corrupt-...) and a fresh one is made; the old JSONL file is then imported again.
 /// A file written by a NEWER schema version is never touched or replaced.
 /// </summary>
-public sealed class SqliteEventStore : IDisposable
+public sealed class SqliteEventStore : IActivityPeriodStore, IDisposable
 {
     // Schema history. 1: the first version. 2: for a short time it had a switched_count column. 3: no idle columns and no switched_count.
     // 4: the browser extension is the only collector, so there are no app and presence columns and only browser events.

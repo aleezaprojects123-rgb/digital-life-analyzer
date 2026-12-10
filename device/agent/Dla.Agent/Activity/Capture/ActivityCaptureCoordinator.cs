@@ -1,3 +1,4 @@
+using Dla.Agent.Activity.Classification;
 using Dla.Agent.Activity.Foreground;
 using Dla.Agent.Activity.Ocr;
 using Dla.Agent.Activity.Privacy;
@@ -36,6 +37,8 @@ public sealed class ActivityCaptureCoordinator : IActivityCaptureCoordinator
     private readonly IPrivacyVetoGate _vetoGate;
     private readonly IScreenCaptureService _captureService;
     private readonly IOcrService _ocrService;
+    private readonly IActivityClassifier? _classifier;
+    private readonly Func<bool>? _hasMediaProvider;
     private readonly CaptureSamplingOptions _options;
     private readonly IAgentLog? _log;
 
@@ -65,7 +68,9 @@ public sealed class ActivityCaptureCoordinator : IActivityCaptureCoordinator
         IScreenCaptureService captureService,
         IOcrService ocrService,
         CaptureSamplingOptions? options = null,
-        IAgentLog? log = null)
+        IAgentLog? log = null,
+        IActivityClassifier? classifier = null,
+        Func<bool>? hasMediaProvider = null)
     {
         _foregroundMonitor = foregroundMonitor ?? throw new ArgumentNullException(nameof(foregroundMonitor));
         _vetoGate = vetoGate ?? throw new ArgumentNullException(nameof(vetoGate));
@@ -73,6 +78,8 @@ public sealed class ActivityCaptureCoordinator : IActivityCaptureCoordinator
         _ocrService = ocrService ?? throw new ArgumentNullException(nameof(ocrService));
         _options = options ?? CaptureSamplingOptions.Default;
         _log = log;
+        _classifier = classifier;
+        _hasMediaProvider = hasMediaProvider;
     }
 
     /// <inheritdoc/>
@@ -280,6 +287,8 @@ public sealed class ActivityCaptureCoordinator : IActivityCaptureCoordinator
             bool captureSuccess = false;
             bool ocrSuccess = false;
             bool hasText = false;
+            bool hasMedia = false;
+            ActivityClassificationResult? classification = null;
 
             try
             {
@@ -305,6 +314,13 @@ public sealed class ActivityCaptureCoordinator : IActivityCaptureCoordinator
                         frame.Dispose();
                         frame = null;
                     }
+                }
+
+                // 10b. Classify in memory before OCR text is disposed
+                if (_classifier is not null)
+                {
+                    hasMedia = _hasMediaProvider?.Invoke() ?? false;
+                    classification = _classifier.Classify(obs.ProcessName, ocrResult, hasMedia);
                 }
             }
             catch (OperationCanceledException)
@@ -338,7 +354,9 @@ public sealed class ActivityCaptureCoordinator : IActivityCaptureCoordinator
                 freshVeto,
                 captureSucceeded: captureSuccess,
                 ocrSucceeded: ocrSuccess,
-                hasText: hasText));
+                hasText: hasText,
+                classification: classification,
+                hasMedia: hasMedia));
         }
         catch (OperationCanceledException)
         {

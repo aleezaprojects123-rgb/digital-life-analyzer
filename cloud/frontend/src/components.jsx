@@ -385,3 +385,103 @@ export function Comparison({ comparison, label }) {
     </div>
   );
 }
+
+/**
+ * Categorized desktop activity periods (Contract 4). Kept strictly separate from website visit totals and cards.
+ * Process names and categories are untrusted text and rendered as plain text only.
+ */
+export function ActivitySection({ activity }) {
+  const [open, setOpen] = useState(false);
+  const headingId = useId();
+  const listId = useId();
+
+  if (!activity || !(activity.periodCount > 0 || activity.totalSeconds > 0)) {
+    return (
+      <section className="card activity-card" aria-labelledby={headingId}>
+        <h2 id={headingId}>Activity periods</h2>
+        <p className="subtle activity-note">No desktop activity has been recorded for this period.</p>
+      </section>
+    );
+  }
+
+  const categories = Array.isArray(activity.categories) ? activity.categories : [];
+  const periods = Array.isArray(activity.periods) ? activity.periods : [];
+  const maxCatSeconds = Math.max(1, ...categories.map((c) => c.seconds || 0));
+
+  return (
+    <section className="card activity-card" aria-labelledby={headingId}>
+      <div className="activity-head">
+        <div>
+          <h2 id={headingId}>Activity periods</h2>
+          <p className="subtle activity-note">
+            Categorized desktop activity is kept separate from website cards and visit totals.
+          </p>
+        </div>
+        <div className="activity-totals">
+          <strong>{formatDurationShort(activity.totalSeconds)}</strong>
+          <span>{countWord(activity.periodCount, "period")}</span>
+          {activity.excludedCount > 0 ? (
+            <span className="activity-excluded">
+              {countWord(activity.excludedCount, "excluded period")} · {formatDurationShort(activity.excludedSeconds)}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {categories.length > 0 ? (
+        <ul className="activity-categories">
+          {categories.map((cat) => {
+            const pct = Math.min(100, Math.round(((cat.seconds || 0) / maxCatSeconds) * 100));
+            return (
+              <li key={cat.category} className="activity-cat-row">
+                <div className="activity-cat-top">
+                  <span className="activity-cat-name">{cat.category}</span>
+                  <span className="activity-cat-meta">
+                    {formatDurationShort(cat.seconds)} · {countWord(cat.periodCount, "period")}
+                  </span>
+                </div>
+                <div className="activity-cat-track" aria-hidden="true">
+                  <div className="activity-cat-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+
+      {periods.length > 0 ? (
+        <div className="activity-periods-wrap">
+          <button
+            type="button"
+            className="titles-toggle"
+            aria-expanded={open}
+            aria-controls={listId}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <span className="titles-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
+            Recent activity periods
+          </button>
+          <div id={listId} className="quick-visits-scroll" hidden={!open}>
+            <ul className="site-list activity-period-list">
+              {periods.map((p) => {
+                const isExcluded = p.status === "excluded";
+                const appLabel = isExcluded ? "Excluded app" : (p.appProcess || "Unknown app");
+                return (
+                  <li key={p.id}>
+                    <div className="site-info">
+                      <span className="site-domain">{p.category}</span>
+                      <span className="title-meta">
+                        {appLabel} · {p.status} · {p.evidenceState}
+                      </span>
+                    </div>
+                    <span className="site-time">{formatDurationShort(p.durationSeconds)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}

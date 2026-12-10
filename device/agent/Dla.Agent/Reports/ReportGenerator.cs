@@ -1,3 +1,4 @@
+using Dla.Agent.Activity.Model;
 using Dla.Agent.Storage;
 
 namespace Dla.Agent.Reports;
@@ -54,6 +55,9 @@ public sealed class ReportGenerator
     /// <summary>How many sites the site list holds. The rest are summed in NotListed.</summary>
     public const int MaxSites = 100;
 
+    /// <summary>Maximum number of individual activity period rows returned to the UI per report.</summary>
+    public const int MaxActivityPeriods = 100;
+
     /// <summary>A site whose total time in the report's period is below this many seconds is a quick visit (5 minutes).</summary>
     public const int QuickVisitSeconds = 300;
 
@@ -101,7 +105,9 @@ public sealed class ReportGenerator
     {
         if (_store is null) throw new InvalidOperationException("No event store was given; use Build with event lines instead.");
         // From is one millisecond early so an event of zero length at the very start of the period is still read.
-        return Build(period, _store.Read(new EventQuery(From: period.Start.AddMilliseconds(-1), To: period.End)), Today);
+        var events = _store.Read(new EventQuery(From: period.Start.AddMilliseconds(-1), To: period.End));
+        var activityPeriods = _store.ReadActivityPeriods(period.Start, period.End);
+        return Build(period, events, Today, activityPeriods);
     }
 
     private static DateOnly LocalDate(DateTimeOffset moment, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, zone).DateTime);
@@ -109,8 +115,13 @@ public sealed class ReportGenerator
     /// <summary>
     /// The calculation itself, from event lines in the stored shape. Pure: the same events, period and local date always give the same report.
     /// <paramref name="today"/> only sets <see cref="ActivityReport.Status"/>; when it is left out, the PC's current date in the period's time zone is used.
+    /// Optional <paramref name="activityPeriods"/> builds <see cref="ActivityReport.Activity"/> separately from website totals and cards.
     /// </summary>
-    public static ActivityReport Build(ReportPeriod period, IEnumerable<string> eventLines, DateOnly? today = null)
+    public static ActivityReport Build(
+        ReportPeriod period,
+        IEnumerable<string> eventLines,
+        DateOnly? today = null,
+        IEnumerable<ActivityPeriod>? activityPeriods = null)
     {
         var timeline = UnifiedTimeline.FromJson(eventLines);
         long from = period.Start.ToUnixTimeMilliseconds(), to = period.End.ToUnixTimeMilliseconds();
@@ -221,9 +232,79 @@ public sealed class ReportGenerator
             return new WeeklyReportEntry(i + 1, block[0].Date, block[^1].Date, block.Sum(d => d.TotalSeconds));
         }).ToList();
 
+        var activity = BuildActivityBreakdown(period, activityPeriods);
+
         return new ActivityReport(period.Kind, period.FirstDay, period.LastDay, period.Zone.Id, total, platforms,
             total - platforms.Sum(p => p.Seconds), content, days, period.StatusOn(today ?? LocalDate(DateTimeOffset.UtcNow, period.Zone)), weeks,
-            BuildLinks(itemSeconds, itemVisits, itemBestUrl, webTitleSeconds, webTitleVisits, webTitleBestUrl), BuildSites(siteSeconds, noDomainSeconds));
+            BuildLinks(itemSeconds, itemVisits, itemBestUrl, webTitleSeconds, webTitleVisits, webTitleBestUrl), BuildSites(siteSeconds, noDomainSeconds),
+            activity);
+    }
+
+    private static ActivityBreakdown? BuildActivityBreakdown(ReportPeriod period, IEnumerable<ActivityPeriod>? activityPeriods)
+    {
+        if (activityPeriods is null) return null;
+
+        var categorySeconds = new Dictionary<string, double>(StringComparer.Ordinal);
+        var categoryCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var items = new List<ActivityPeriodSummaryItem>();
+        double totalSeconds = 0;
+        double excludedSeconds = 0;
+        int excludedCount = 0;
+
+        foreach (var p in activityPeriods)
+        {
+            var clipStart = p.Start > period.Start ? p.Start : period.Start;
+            var clipEnd = p.End < period.End ? p.End : period.End;
+            if (clipEnd <= clipStart) continue;
+
+            var sec = (clipEnd - clipStart).TotalSeconds;
+            totalSeconds += sec;
+
+            var isExcluded = p.Status == ActivityStatus.Excluded;
+            var category = isExcluded ? ActivityCategoryExtensions.OtherUnknown : p.Category.ToContractString();
+            var evidence = isExcluded ? EvidenceStateExtensions.Missing : p.EvidenceState.ToContractString();
+            var status = p.Status.ToContractString();
+            var method = p.Method.ToContractString();
+            var appProcess = isExcluded ? null : p.Signals.AppProcess;
+            var hasMedia = !isExcluded && p.Signals.HasMedia;
+
+            if (isExcluded)
+            {
+                excludedCount++;
+                excludedSeconds += sec;
+            }
+
+            categorySeconds[category] = categorySeconds.GetValueOrDefault(category) + sec;
+            categoryCounts[category] = categoryCounts.GetValueOrDefault(category) + 1;
+
+            items.Add(new ActivityPeriodSummaryItem(
+                p.Id,
+                clipStart,
+                clipEnd,
+                sec,
+                category,
+                evidence,
+                status,
+                method,
+                appProcess,
+                hasMedia));
+        }
+
+        if (items.Count == 0) return null;
+
+        var categories = categorySeconds
+            .Select(kv => new ActivityCategorySummary(kv.Key, kv.Value, categoryCounts[kv.Key]))
+            .OrderByDescending(c => c.Seconds)
+            .ThenBy(c => c.Category, StringComparer.Ordinal)
+            .ToList();
+
+        var orderedItems = items
+            .OrderByDescending(i => i.Start)
+            .ThenBy(i => i.Id, StringComparer.Ordinal)
+            .Take(MaxActivityPeriods)
+            .ToList();
+
+        return new ActivityBreakdown(totalSeconds, items.Count, excludedCount, excludedSeconds, categories, orderedItems);
     }
 
     // ---- the item lists and the site list --------------------------------------------------------------------------------------------

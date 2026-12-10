@@ -46,6 +46,11 @@ internal static class Program
             log: log);
 
         // The tray and the local status link (for the browser extension) are created by AgentHost, and only after the consent gate says yes.
+        //
+        // SCREEN CAPTURE IS OFF ON PURPOSE. Activity categorization (Activity/Tracking/ActivityPipeline.cs: screenshots of the window in front,
+        // OCR, and the name of that app) starts only if createActivityPipeline: is passed to AgentHost below.
+        // BEFORE enabling it, the consent text (Consent/ConsentText.cs) MUST be updated and its Version raised, so everyone is asked again:
+        // it currently promises "No screenshots" and that nothing about other programs is recorded. CLAUDE.md says the same and must change too.
         using var host = new AgentHost(
             gate,
             createTray: () => new TrayController(state, dashboard),

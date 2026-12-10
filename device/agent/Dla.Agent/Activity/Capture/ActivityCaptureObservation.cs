@@ -1,10 +1,11 @@
+using Dla.Agent.Activity.Classification;
 using Dla.Agent.Activity.Privacy;
 
 namespace Dla.Agent.Activity.Capture;
 
 /// <summary>
 /// Safe transient metadata emitted upon completion of a capture evaluation cycle.
-/// Contains minimal process identity and capture diagnostics.
+/// Contains minimal process identity, capture diagnostics, and safe classification metadata.
 ///
 /// <para><b>Privacy guarantees:</b>
 /// - Never contains screenshot pixel data.
@@ -35,13 +36,21 @@ public sealed record ActivityCaptureObservation
     /// <summary>Whether OCR detected any readable text characters in the frame.</summary>
     public bool HasText { get; }
 
+    /// <summary>Whether active media playback was observed during this cycle.</summary>
+    public bool HasMedia { get; }
+
+    /// <summary>Metadata-only classification computed in memory before disposing OCR text, or null if not classified.</summary>
+    public ActivityClassificationResult? Classification { get; }
+
     public ActivityCaptureObservation(
         DateTimeOffset timestampUtc,
         string? processName,
         PrivacyVetoResult privacyStatus,
         bool captureSucceeded,
         bool ocrSucceeded,
-        bool hasText)
+        bool hasText,
+        ActivityClassificationResult? classification = null,
+        bool hasMedia = false)
     {
         TimestampUtc = timestampUtc;
         ProcessName = processName;
@@ -49,6 +58,8 @@ public sealed record ActivityCaptureObservation
         CaptureSucceeded = captureSucceeded;
         OcrSucceeded = ocrSucceeded;
         HasText = hasText;
+        Classification = classification;
+        HasMedia = hasMedia;
     }
 
     /// <summary>

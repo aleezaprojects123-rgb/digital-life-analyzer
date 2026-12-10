@@ -1,4 +1,4 @@
-import { Donut, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection } from "./components.jsx";
+import { ActivitySection, Donut, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection } from "./components.jsx";
 import { fetchToday } from "./dataSource.js";
 import { formatDuration, formatLongDate } from "./format.js";
 import { cardsFromToday, donutShares, highlightText, QUALIFYING_CARD_SECONDS } from "./model.js";
@@ -18,7 +18,8 @@ export default function TodayPage() {
 
   const today = state.data;
   const heading = formatLongDate(today.date) || "Today";
-  if (!(today.totalSeconds > 0)) {
+  const hasActivity = Boolean(today.activity && (today.activity.periodCount > 0 || today.activity.totalSeconds > 0));
+  if (!(today.totalSeconds > 0) && !hasActivity) {
     return (
       <section>
         <PageHead eyebrow="Your daily overview" title={heading} />
@@ -55,6 +56,7 @@ export default function TodayPage() {
       })) ? (
         <SitesSection sites={today.sites} links={today.links} platforms={today.platforms} />
       ) : null}
+      <ActivitySection activity={today.activity} />
       <div className="grid lower-grid">
         <article className="card chart-card">
           <h2>Today's time by platform</h2>

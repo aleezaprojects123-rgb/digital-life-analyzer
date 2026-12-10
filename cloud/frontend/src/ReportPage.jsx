@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import {
-  BarChart, Comparison, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection, StatusBadge,
+  ActivitySection, BarChart, Comparison, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection, StatusBadge,
 } from "./components.jsx";
 import { fetchReport } from "./dataSource.js";
 import { formatDuration, formatMonthRange, formatWeekRange, localToday, weekdayShort } from "./format.js";
@@ -82,7 +82,8 @@ export default function ReportPage({ kind }) {
   if (!shown) return <section>{head}{controls}<ErrorState kind={previous.kind} onRetry={retry} /></section>;
 
   const range = <div className="report-date">{words.range(shown.firstDay, shown.lastDay)}</div>;
-  if (!(shown.totalSeconds > 0)) return <section>{head}{controls}{range}<EmptyState /></section>;
+  const hasActivity = Boolean(shown.activity && (shown.activity.periodCount > 0 || shown.activity.totalSeconds > 0));
+  if (!(shown.totalSeconds > 0) && !hasActivity) return <section>{head}{controls}{range}<EmptyState /></section>;
 
   // The comparison is with the other period; it is hidden when that one is missing or empty. While one of the two is still
   // in progress it is a fair one: only the first days of both are compared (see comparePeriods).
@@ -131,6 +132,7 @@ export default function ReportPage({ kind }) {
       })) ? (
         <SitesSection sites={shown.sites} links={shown.links} platforms={shown.platforms} />
       ) : null}
+      <ActivitySection activity={shown.activity} />
     </section>
   );
 }

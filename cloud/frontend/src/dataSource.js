@@ -199,11 +199,59 @@ function parseSites(raw) {
   };
 }
 
-/** `{ links }`, `{ sites }`, both, or `{}`: only what is present and usable. Spread into the parsed answer. */
+const MAX_ACTIVITY_CATEGORIES = 20;
+const MAX_ACTIVITY_PERIODS = 100;
+
+function parseActivity(raw) {
+  if (!isObject(raw)) return null;
+  const totalSeconds = plainSeconds(raw.totalSeconds);
+  if (totalSeconds === null || !isCount(raw.periodCount)) return null;
+
+  const excludedCount = isCount(raw.excludedCount) ? raw.excludedCount : 0;
+  const excludedSeconds = plainSeconds(raw.excludedSeconds) ?? 0;
+
+  const categories = [];
+  for (const c of Array.isArray(raw.categories) ? raw.categories.slice(0, MAX_ACTIVITY_CATEGORIES) : []) {
+    if (!isObject(c)) continue;
+    const category = cleanText(c.category, 60);
+    const sec = plainSeconds(c.seconds);
+    if (!category || sec === null || !isCount(c.periodCount)) continue;
+    categories.push({ category, seconds: sec, periodCount: c.periodCount });
+  }
+
+  const periods = [];
+  for (const p of Array.isArray(raw.periods) ? raw.periods.slice(0, MAX_ACTIVITY_PERIODS) : []) {
+    if (!isObject(p)) continue;
+    const id = cleanText(p.id, 64);
+    const start = cleanText(p.start, 40);
+    const end = cleanText(p.end, 40);
+    const durationSeconds = plainSeconds(p.durationSeconds);
+    const status = cleanText(p.status, 24);
+    if (!id || !start || !end || durationSeconds === null || !status) continue;
+    const isExcluded = status === "excluded";
+    periods.push({
+      id,
+      start,
+      end,
+      durationSeconds,
+      category: isExcluded ? "Other / Unknown" : cleanText(p.category, 60) || "Other / Unknown",
+      evidenceState: isExcluded ? "missing" : cleanText(p.evidenceState, 24) || "missing",
+      status,
+      method: cleanText(p.method, 24) || "rules",
+      appProcess: isExcluded ? null : (cleanText(p.appProcess, 80) || null),
+      hasMedia: !isExcluded && p.hasMedia === true,
+    });
+  }
+
+  return { totalSeconds, periodCount: raw.periodCount, excludedCount, excludedSeconds, categories, periods };
+}
+
+/** `{ links }`, `{ sites }`, `{ activity }`: only what is present and usable. Spread into the parsed answer. */
 function parseLists(raw) {
   const links = parseLinks(raw.links);
   const sites = parseSites(raw.sites);
-  return { ...(links ? { links } : {}), ...(sites ? { sites } : {}) };
+  const activity = parseActivity(raw.activity);
+  return { ...(links ? { links } : {}), ...(sites ? { sites } : {}), ...(activity ? { activity } : {}) };
 }
 
 export function parseToday(raw) {
