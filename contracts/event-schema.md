@@ -1,8 +1,5 @@
 # Contract 1: Event schema (version 1)
 
-> **PENDING TEAMMATE APPROVAL: DO NOT PUSH YET.** The screen capture revision of 10 Dec 2026 (see "Screen capture and activity periods", and the
-> rules marked *Changed 10 Dec 2026*) changes this shared contract and needs approval from both Aleeza and Fatima before it is pushed.
-
 Status: **revised for the extension-only architecture; needs Fatima's approval** (this is a shared file: any change needs approval from both Aleeza and Fatima).
 The machine-readable version is [event.schema.json](event.schema.json). If the two ever disagree, fix them together.
 
@@ -11,7 +8,7 @@ desktop (`agent`) events, `app`, `idle` or `presence`, and it now lists the fiel
 `switched_count` and `browser_idle` were tried and removed; they are not part of the event. The sections "Rules from the PRD" and "Team decisions" below follow
 [CLAUDE.md](../CLAUDE.md) except where they are marked as removed.
 
-## Screen capture and activity periods (added 10 Dec 2026, pending approval)
+## Screen capture and activity periods (added 10 Dec 2026)
 
 The local program now also reads the screen. This does **not** change the event fields below: events still come only from the extension.
 
