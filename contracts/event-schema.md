@@ -3,7 +3,9 @@
 Status: **revised for the extension-only architecture; approved by both Fatima and Aleeza on 2026-12-11** (this is a shared file: any change needs approval from both Aleeza and Fatima).
 The machine-readable version is [event.schema.json](event.schema.json). If the two ever disagree, fix them together.
 
-**What changed in this revision.** The Windows desktop tracker was removed: the Chrome/Edge extension is now the **only** activity collector. So this contract no longer has
+**What changed in this revision.** The old Windows desktop tracker was removed, so the Chrome/Edge extension is the **only** source of the events in this contract. It is no longer the only
+collector: after the user has consented, the Windows agent also captures the window in front and reads it with OCR **in memory only**. It stores only the category and the program name,
+with their times and a few details about the result, as activity periods, which are not events (see "Screen capture and activity periods" below). So this contract has no
 desktop (`agent`) events, `app`, `idle` or `presence`, and it now lists the fields the browser event really has (`platform`, `activity_type`, `content_count`, `session_id`).
 `switched_count` and `browser_idle` were tried and removed; they are not part of the event. The sections "Rules from the PRD" and "Team decisions" below follow
 [CLAUDE.md](../CLAUDE.md) except where they are marked as removed.
