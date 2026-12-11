@@ -1,6 +1,6 @@
 # Contract 1: Event schema (version 1)
 
-Status: **revised for the extension-only architecture; approved by both Fatima and Aleeza on 2026-12-11** (this is a shared file: any change needs approval from both Aleeza and Fatima).
+Status: **revised to add screen capture; approved by both Fatima and Aleeza on 2026-12-11** (this is a shared file: any change needs approval from both Aleeza and Fatima).
 The machine-readable version is [event.schema.json](event.schema.json). If the two ever disagree, fix them together.
 
 **What changed in this revision.** The old Windows desktop tracker was removed, so the Chrome/Edge extension is the **only** source of the events in this contract. It is no longer the only
@@ -41,7 +41,7 @@ Every event contains **all** of the required fields. A value that does not apply
 | `start` | string, UTC time | required | When the period began. |
 | `end` | string, UTC time | required | When the period ended. Not earlier than `start`. |
 | `duration_seconds` | integer | required | Equals `end` minus `start`, in whole seconds. |
-| `source` | string, always `"extension"` | required | Who recorded it. The extension is the only collector. |
+| `source` | string, always `"extension"` | required | Who recorded it. Events come only from the extension. |
 | `platform` | `youtube`, `instagram`, `tiktok`, `reddit`, `facebook`, `whatsapp`, `spotify`, `netflix`, `github`, `google` or `unknown` | required | The service the page belongs to. `unknown` for every other website. |
 | `domain` | string | required | Website domain only (for example `youtube.com`). Reports use `domain`. |
 | `url` | string | required | **Sanitized** URL (scheme, domain and path only). Stored only on the PC, never synced. See "URL" below. |
@@ -191,7 +191,7 @@ All examples use made-up test data.
 
 ### Team decisions (agreed 26 Oct 2026, not in the PRD)
 1. **URL:** the extension stores a sanitized URL: scheme, domain and path only. Query string and fragment are always removed. Long random-looking path segments and known sensitive patterns (reset or login tokens, session ids, email or account ids) are masked with `*`. Cleaning happens inside the extension before anything is sent. The URL stays on the PC and is never synced. `domain` is kept too, and reports use `domain`.
-2. *(Removed: idle and presence were decided by the Windows agent, which no longer exists.)*
+2. *(Removed: idle and presence were decided by the old desktop tracker, which was removed.)*
 3. *(Removed: overlap with desktop events. There are no desktop events.)*
 4. **Other:** `Other` with `uncertain: true` is a last resort, used only when the activity cannot reasonably be identified from the available context.
 5. **Categorization:** use the available context (domain, URL, permitted title, time of day) instead of basic guesses. If the model is off, rules fill the category with `label_source: "rules"`.
