@@ -1,6 +1,6 @@
 # Contract 1: Event schema (version 1)
 
-Status: **revised for the extension-only architecture; needs Fatima's approval** (this is a shared file: any change needs approval from both Aleeza and Fatima).
+Status: **revised for the extension-only architecture; approved by both Fatima and Aleeza on 2026-12-11** (this is a shared file: any change needs approval from both Aleeza and Fatima).
 The machine-readable version is [event.schema.json](event.schema.json). If the two ever disagree, fix them together.
 
 **What changed in this revision.** The Windows desktop tracker was removed: the Chrome/Edge extension is now the **only** activity collector. So this contract no longer has
