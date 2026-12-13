@@ -44,6 +44,8 @@ def test_upgrade_creates_the_tables(migrated_db):
         "daily_summaries",
         "revoked_tokens",
         "password_reset_tokens",
+        "tracking_devices",
+        "tracking_codes",
         "alembic_version",
     }
 
@@ -61,6 +63,13 @@ def test_revoked_tokens_hold_only_the_token_id_and_its_expiry(migrated_db):
 def test_password_reset_tokens_columns_hold_no_plain_token(migrated_db):
     columns = {c["name"] for c in inspect(migrated_db).get_columns("password_reset_tokens")}
     assert columns == {"id", "user_id", "token_hash", "created_at", "expires_at", "used_at"}
+
+
+def test_tracking_tables_hold_no_plain_code_and_no_activity(migrated_db):
+    devices = {c["name"] for c in inspect(migrated_db).get_columns("tracking_devices")}
+    codes = {c["name"] for c in inspect(migrated_db).get_columns("tracking_codes")}
+    assert devices == {"id", "user_id", "install_id", "token_hash", "token_version", "state", "state_changed_at", "created_at"}
+    assert codes == {"id", "device_id", "action", "code_hash", "created_at", "expires_at", "attempts", "used_at"}
 
 
 def test_a_user_starts_at_token_version_zero(migrated_db):

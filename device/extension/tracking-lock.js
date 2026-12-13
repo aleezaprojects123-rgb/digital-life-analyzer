@@ -1,0 +1,229 @@
+// The Start/Stop lock for WEBSITE recording. Pure logic, no browser calls, so it can be tested in Node.
+//
+// Website recording is ON from the moment the extension is installed (it still records nothing until the Windows app says
+// the user consented). Turning it OFF, turning it ON again, and signing out each need a code emailed to the signed-in
+// account and checked by the server. The saved value changes ONLY after the server accepts such a code: never because of
+// a restart, an error, being offline, or signing in.
+//
+// What is saved: on/off, when it changed, a random id for this installation, the account's email address, a token that
+// opens only the lock's routes, and whether a code is being waited for. Never the password and never a code.
+
+export const LOCK_KEY = "dlaLock";
+export const ACTIONS = Object.freeze(["stop", "start", "sign_out"]);
+const TARGET = { stop: "off", start: "on" };
+
+export const OFFLINE_CODE = "The server cannot be reached, so no code can be checked. Nothing has changed.";
+export const OFFLINE_SIGN_IN = "The server cannot be reached. Check your connection and try again.";
+export const SIGN_IN_AGAIN = "Please sign in again.";
+const SERVER_TROUBLE = "Something went wrong on the server. Nothing has changed.";
+
+function waitText(seconds) {
+  const s = Math.max(1, Math.ceil(Number(seconds) || 60));
+  return s > 90 ? `Please wait ${Math.ceil(s / 60)} minutes before asking for another code.` : `Please wait ${s} seconds before asking for another code.`;
+}
+
+/**
+ * @param {object} deps
+ * @param {{get: (key: string) => Promise<object>, set: (values: object) => Promise<void>}} deps.storage
+ * @param {ReturnType<import("./backend-client.js").createBackendClient>} deps.client
+ * @param {(next: "on"|"off") => unknown} [deps.beforeChange]  awaited before a new on/off value is saved
+ * @param {(next: "on"|"off") => unknown} [deps.onChange]      called after it is saved
+ */
+export function createTrackingLock({ storage, client, now = Date.now, newId = () => crypto.randomUUID(), beforeChange, onChange }) {
+  async function load() {
+    const saved = (await storage.get(LOCK_KEY))?.[LOCK_KEY] ?? {};
+    return {
+      tracking: saved.tracking === "off" ? "off" : "on", // nothing saved yet = just installed = on
+      changedAt: saved.changedAt ?? null,
+      installId: saved.installId ?? null,
+      email: saved.email ?? null,
+      token: saved.token ?? null,
+      pending: saved.pending ?? null,
+    };
+  }
+  const save = (state) => storage.set({ [LOCK_KEY]: state });
+
+  // One change after another, so two clicks can not overwrite each other's work.
+  let queue = Promise.resolve();
+  const serial = (task) => {
+    const run = queue.then(task);
+    queue = run.catch(() => {});
+    return run;
+  };
+
+  /** True when website recording may run. If the saved value can not be read, nothing is recorded. */
+  async function isOn() {
+    try { return (await load()).tracking === "on"; } catch { return false; }
+  }
+
+  function toView(state, extra = {}) {
+    const p = state.pending;
+    return {
+      tracking: state.tracking,
+      changedAt: state.changedAt,
+      email: state.email,
+      signedIn: state.token !== null,
+      pending: p ? { action: p.action, expiresAt: p.expiresAt } : null,
+      ...extra,
+    };
+  }
+
+  /** The one place where on/off, or the signed-in account, changes: after the server accepted a code. */
+  async function apply(state, action) {
+    state.pending = null;
+    if (action === "sign_out") {
+      state.email = null;
+      state.token = null;
+      await save(state); // on/off stays as it was
+      return;
+    }
+    const next = TARGET[action];
+    const changed = state.tracking !== next;
+    if (changed) await beforeChange?.(next);
+    state.tracking = next;
+    state.changedAt = now();
+    await save(state);
+    if (changed) await onChange?.(next);
+  }
+
+  /** The server may have accepted a code whose answer never arrived. Ask it, and follow only that accepted code. */
+  async function reconcile(state) {
+    const p = state.pending;
+    if (!p?.uncertain || !state.token) return;
+    const answer = await client.getState(state.token);
+    if (p.action === "sign_out") {
+      if (answer.status === 401) await apply(state, p.action);
+      return;
+    }
+    if (answer.ok && answer.data?.state === TARGET[p.action] && Date.parse(answer.data.changed_at) >= Date.parse(p.serverRequestedAt)) {
+      await apply(state, p.action);
+    }
+  }
+
+  function ensureSaved() {
+    return serial(async () => {
+      const state = await load();
+      state.installId ??= newId();
+      await save(state);
+    });
+  }
+
+  function view() {
+    return serial(async () => {
+      const state = await load();
+      await reconcile(state);
+      if (state.pending && now() > state.pending.expiresAt) {
+        state.pending = null;
+        await save(state);
+      }
+      return toView(state);
+    });
+  }
+
+  function signIn(email, password) {
+    return serial(async () => {
+      const state = await load();
+      const address = String(email ?? "").trim().toLowerCase();
+      if (!address || !password) return toView(state, { error: "Enter your email and password." });
+      if (state.email && state.email !== address) {
+        return toView(state, { error: `This browser belongs to ${state.email}. Sign out with a code first.` });
+      }
+      state.installId ??= newId();
+      const answer = await client.signIn(address, password, state.installId);
+      if (answer.offline) return toView(state, { error: OFFLINE_SIGN_IN });
+      if (answer.status === 401 || answer.status === 422) return toView(state, { error: "Incorrect email or password." });
+      if (!answer.ok || typeof answer.data?.device_token !== "string") return toView(state, { error: SERVER_TROUBLE });
+      state.email = answer.data.email;
+      state.token = answer.data.device_token;
+      state.pending = null;
+      await save(state); // signing in never turns recording on or off
+      return toView(state);
+    });
+  }
+
+  function requestCode(action) {
+    return serial(async () => {
+      const state = await load();
+      if (!ACTIONS.includes(action)) return toView(state, { error: SERVER_TROUBLE });
+      if (!state.token) return toView(state, { error: SIGN_IN_AGAIN });
+      const answer = await client.requestCode(state.token, action);
+      if (answer.offline) return toView(state, { error: OFFLINE_CODE });
+      if (answer.status === 401) {
+        state.token = null;
+        state.pending = null;
+        await save(state);
+        return toView(state, { error: SIGN_IN_AGAIN });
+      }
+      if (answer.status === 429) return toView(state, { error: waitText(answer.data?.detail?.retry_after) });
+      if (answer.status === 503) return toView(state, { error: "Email is not set up on the server, so no code can be sent." });
+      if (answer.status === 502) return toView(state, { error: "The email could not be sent. Try again." });
+      if (!answer.ok) return toView(state, { error: SERVER_TROUBLE });
+      const lifetime = Date.parse(answer.data?.expires_at) - Date.parse(answer.data?.requested_at);
+      state.pending = {
+        action,
+        serverRequestedAt: answer.data?.requested_at,
+        expiresAt: now() + (Number.isFinite(lifetime) ? lifetime : 600_000),
+      };
+      await save(state);
+      return toView(state);
+    });
+  }
+
+  function verify(code) {
+    return serial(async () => {
+      const state = await load();
+      if (!state.pending) return toView(state, { error: "Ask for a code first." });
+      if (!state.token) return toView(state, { error: SIGN_IN_AGAIN });
+      const digits = String(code ?? "").replace(/\s+/g, "");
+      if (!/^[0-9]{6}$/.test(digits)) return toView(state, { error: "The code is 6 digits." });
+      const { action } = state.pending;
+      const answer = await client.verify(state.token, action, digits);
+      if (answer.offline) {
+        state.pending.uncertain = true;
+        await save(state);
+        return toView(state, { error: OFFLINE_CODE });
+      }
+      if (answer.status === 401) {
+        state.token = null;
+        state.pending = null;
+        await save(state);
+        return toView(state, { error: SIGN_IN_AGAIN });
+      }
+      if (answer.status === 400) {
+        const left = answer.data?.detail?.attempts_left;
+        if (left === 0) {
+          state.pending = null;
+          await save(state);
+          return toView(state, { error: "This code can not be used any more. Ask for a new one." });
+        }
+        return toView(state, { error: `That code is not right.${Number.isInteger(left) ? ` ${left} ${left === 1 ? "try" : "tries"} left.` : ""}` });
+      }
+      if (!answer.ok || (action !== "sign_out" && answer.data?.state !== TARGET[action])) return toView(state, { error: SERVER_TROUBLE });
+      await apply(state, action);
+      return toView(state);
+    });
+  }
+
+  function cancel() {
+    return serial(async () => {
+      const state = await load();
+      state.pending = null;
+      await save(state);
+      return toView(state);
+    });
+  }
+
+  /** A message from the extension's own popup or sign-in page. */
+  function handle(message) {
+    switch (message?.op) {
+      case "view": return view();
+      case "signIn": return signIn(message.email, message.password);
+      case "requestCode": return requestCode(message.action);
+      case "verify": return verify(message.code);
+      case "cancel": return cancel();
+      default: return view();
+    }
+  }
+
+  return { isOn, ensureSaved, view, signIn, requestCode, verify, cancel, handle };
+}

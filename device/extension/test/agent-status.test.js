@@ -161,15 +161,15 @@ test("createEventSender holds queue when offline and clears when noConsent is tr
 
 const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
 
-test("manifest: only the tabs permission and only the agent's local address", () => {
+test("manifest: only tabs and storage, and only the agent's and the server's local addresses", () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.deepEqual(manifest.permissions, ["tabs"]);
-  assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:49721/*"]);
+  assert.deepEqual(manifest.permissions, ["tabs", "storage"]);
+  assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:49721/*", "http://127.0.0.1:8000/*"]);
   assert.equal(manifest.incognito, "not_allowed");
   assert.deepEqual(manifest.background, { service_worker: "background.js", type: "module" });
   for (const absent of ["content_scripts", "optional_permissions", "optional_host_permissions", "externally_connectable", "web_accessible_resources", "commands", "chrome_url_overrides"])
     assert.equal(absent in manifest, false, absent);
-  assert.ok(!manifest.permissions.some((p) => ["storage", "alarms", "idle", "scripting", "activeTab", "history", "webRequest", "cookies", "unlimitedStorage"].includes(p)));
+  assert.ok(!manifest.permissions.some((p) => ["alarms", "idle", "scripting", "activeTab", "history", "webRequest", "cookies", "unlimitedStorage"].includes(p)));
 });
 
 test("manifest: the fixed development key gives the extension ID documented in the README", () => {
@@ -187,9 +187,10 @@ test("the extension code uses no content scripts, no page reading and no other n
   for (const [file, code] of sources) {
     const lines = code.split("\n").filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("*"));
     const body = lines.join("\n");
-    for (const banned of ["chrome.scripting", "executeScript", "chrome.storage", "localStorage", "indexedDB", "chrome.alarms", ...(file === "keep-alive.js" ? [] : ["setInterval"]), "XMLHttpRequest", "WebSocket", "sendBeacon", "chrome.history", "chrome.cookies", "document.cookie", "chrome.webRequest"])
+    if (file !== "background.js") assert.ok(!body.includes("chrome.storage"), `${file} uses chrome.storage`); // only the lock's state, saved by the worker
+    for (const banned of ["chrome.scripting", "executeScript", "localStorage", "indexedDB", "chrome.alarms", ...(file === "keep-alive.js" ? [] : ["setInterval"]), "XMLHttpRequest", "WebSocket", "sendBeacon", "chrome.history", "chrome.cookies", "document.cookie", "chrome.webRequest"])
       assert.ok(!body.includes(banned), `${file} uses ${banned}`);
-    if (file !== "agent-status.js") assert.ok(!/\bfetch\s*\(/.test(body), `${file} makes a network call`);
+    if (file !== "agent-status.js" && file !== "backend-client.js") assert.ok(!/\bfetch\s*\(/.test(body), `${file} makes a network call`);
   }
   const background = sources.find(([f]) => f === "background.js")[1];
   assert.ok(!background.includes("setTimeout"));

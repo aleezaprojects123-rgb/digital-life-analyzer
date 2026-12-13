@@ -6,6 +6,7 @@ caller is; it holds the user id, its own id, the user's token version and its da
 
 import datetime as dt
 import hashlib
+import hmac
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -99,3 +100,28 @@ def new_reset_token() -> tuple[str, str]:
 
 def hash_reset_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+# ---- the browser extension: device tokens and emailed codes ----------------------------------------------------------
+
+
+def new_device_token() -> tuple[str, str]:
+    """(the token the extension keeps, the hash to store). 256 random bits, so a fast hash is right, as for reset links."""
+    token = secrets.token_urlsafe(32)
+    return token, hash_device_token(token)
+
+
+def hash_device_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def new_tracking_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def hash_tracking_code(code: str, secret: str, device_id: uuid.UUID, action: str) -> str:
+    """A KEYED hash. Six digits are only a million possibilities, so a plain hash in a copy of the database would be
+    broken at once; without the server's secret it can not be. The device and the action are part of it, so a code
+    only ever opens the thing it was sent for."""
+    message = f"dla-tracking-code|{device_id}|{action}|{code}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()

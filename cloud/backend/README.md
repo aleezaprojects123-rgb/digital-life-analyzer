@@ -101,6 +101,25 @@ How it is kept safe:
 
 To try it by hand in the browser (http://127.0.0.1:8000/docs): register, then `POST /auth/login`, copy the `access_token` from the answer, click **Authorize** (top right), paste it, and call `GET /me`. Type the password in that page only.
 
+## Start/Stop lock for the browser extension
+
+Website recording is switched off, or on again, only with a 6-digit code emailed to the signed-in account.
+
+| Route (under `/api/v1/tracking`) | What it does |
+|---|---|
+| `POST /sign-in` | Body `{"email", "password", "install_id"}`. Answers a `device_token` that opens only the routes below, plus `email`, `state` (`on`/`off`) and `changed_at`. A password reset ends it. |
+| `GET /state` | `state` and `changed_at` of this installation. |
+| `POST /codes` | Body `{"action": "stop"\|"start"\|"sign_out"}`. Emails a code (`202`). `429` with `Retry-After` within 60 seconds or after 5 codes in an hour, `503` without email settings, `502` if sending failed. |
+| `POST /verify` | Body `{"action", "code"}`. The only way the state changes. `400` for a wrong, used, expired or replaced code; after 5 tries the code is dead. |
+
+A code works once, for 10 minutes, for one installation and one action. Only a keyed hash of it is stored (the key is `JWT_SECRET`). Codes and tokens are never logged.
+
+### Email settings
+
+Put these in your own `.env` (never in `.env.example`, never in git): `SMTP_HOST`, `SMTP_PORT` (587 for STARTTLS, 465 for TLS), `SMTP_USERNAME`, `SMTP_PASSWORD` (an app password), `SMTP_FROM`. With `SMTP_HOST` and `SMTP_FROM` set, password reset links are really emailed too. Without them the mock mailer is used for reset links, and no Start/Stop code can be sent at all: a code is never printed.
+
+Run `alembic upgrade head` once to add the two new tables.
+
 ## Daily summaries (F8)
 
 Both routes need `Authorization: Bearer <access_token>` and `ENCRYPTION_KEY` in `.env` (see [../README.md](../README.md)). A user only ever reaches her own rows: the user id comes from the verified login, never from the address or the body.
@@ -133,6 +152,8 @@ This is **encryption at rest with a server key, not end-to-end encryption**: the
 | `users` | `id`, `email` (always lowercase, unique), `password_hash` (never the password), `plan` (`free` or `pro`), `created_at`, `token_version` (raised by a password reset) |
 | `revoked_tokens` | Logged-out login tokens: `jti` (the token's id) and `expires_at`. Nothing else. |
 | `password_reset_tokens` | One row per reset link: `user_id`, `token_hash` (SHA-256, never the token), `expires_at`, `used_at`. Deleting a user deletes hers. |
+| `tracking_devices` | One row per signed-in extension installation: `user_id`, a random `install_id`, the hash of its token, `state` (`on`/`off`) and when it changed. No activity data. |
+| `tracking_codes` | Emailed codes: installation, action, keyed hash, expiry, tries, `used_at`. Rows older than a day are deleted when a new code is asked for. |
 | `daily_summaries` | One row per user per day: `user_id`, `summary_date`, `schema_version`, `generated_at`, `received_at`, and `payload_encrypted` (the summary, encrypted with the server key). Deleting a user deletes her summaries. |
 
 The summary columns hold no activity data on their own: everything is inside the encrypted payload.
@@ -154,7 +175,8 @@ The summary columns hold no activity data on their own: everything is inside the
 | `app/schemas.py` | What the account routes accept and return (email tidied, password length limits, no extra fields). |
 | `app/security.py` | Argon2id password hashing, signed login tokens and reset-link tokens. |
 | `app/auth.py` | `current_user`: reads the token, refuses logged-out or outdated ones, and loads that user. |
-| `app/mailer.py` | The mock mailer: prints the reset link in the server log. |
+| `app/mailer.py` | The SMTP mailer (reset links and codes) and the mock used without email settings (reset links only). |
+| `app/routes/tracking.py` | Sign-in, codes and state for the extension's Start/Stop lock. |
 | `app/crypto.py` | AES-256-GCM encryption of stored summaries. |
 | `app/summary_contract.py` | Checks a summary against Contract 2. |
 | `app/routes/health.py` | The two health routes. |

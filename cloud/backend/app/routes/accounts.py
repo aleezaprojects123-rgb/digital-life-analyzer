@@ -1,6 +1,7 @@
 import datetime as dt
+import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..auth import Auth, current_auth, current_user, require_auth_configured
 from ..config import Settings, get_settings
 from ..db import get_session
-from ..mailer import Mailer, get_mailer
+from ..mailer import Mailer, MailError, get_mailer
 from ..models import PasswordResetToken, RevokedToken, User
 from ..schemas import ForgotPasswordIn, LoginIn, MessageOut, RegisterIn, ResetPasswordIn, TokenOut, UserOut
 from ..security import (
@@ -21,6 +22,7 @@ from ..security import (
     verify_password_of_nobody,
 )
 
+log = logging.getLogger("dla.accounts")
 router = APIRouter(tags=["accounts"])
 
 # One answer for a known and an unknown email, so "forgot password" can not be used to find out who has an account.
@@ -83,6 +85,7 @@ def logout(auth: Auth = Depends(current_auth), session: Session = Depends(get_se
 @router.post("/auth/forgot-password", response_model=MessageOut, status_code=202)
 def forgot_password(
     body: ForgotPasswordIn,
+    background: BackgroundTasks,
     settings: Settings = Depends(get_settings),
     session: Session = Depends(get_session),
     mailer: Mailer = Depends(get_mailer),
@@ -108,10 +111,22 @@ def forgot_password(
         )
         session.commit()
         # The token goes in the part after "#", which a browser never sends to any server.
-        mailer.send_password_reset(
-            user.email, f"{settings.dashboard_url}/reset-password#token={token}", settings.reset_token_minutes
+        # After the answer is sent: how long the mail server takes (or whether it fails) must not show who has an account.
+        background.add_task(
+            _send_reset_link,
+            mailer,
+            user.email,
+            f"{settings.dashboard_url}/reset-password#token={token}",
+            settings.reset_token_minutes,
         )
     return MessageOut(detail=FORGOT_ANSWER)
+
+
+def _send_reset_link(mailer: Mailer, to: str, link: str, valid_minutes: int) -> None:
+    try:
+        mailer.send_password_reset(to, link, valid_minutes)
+    except MailError as error:
+        log.warning("A password reset email could not be sent (%s).", error)  # no address and no link
 
 
 @router.post("/auth/reset-password", status_code=204)

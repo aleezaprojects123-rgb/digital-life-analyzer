@@ -28,9 +28,9 @@ test("no extension source file uses chrome.idle or has any idle state, threshold
   }
 });
 
-test("the manifest asks for the tabs permission only: the idle permission is gone", () => {
+test("the manifest asks for tabs and storage only: the idle permission is gone", () => {
   const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
-  assert.deepEqual(manifest.permissions, ["tabs"]);
+  assert.deepEqual(manifest.permissions, ["tabs", "storage"]);
 });
 
 test("the event shape has no idle field, no browser idle flag and no switch count", () => {

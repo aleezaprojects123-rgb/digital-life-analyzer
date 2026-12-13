@@ -1,0 +1,38 @@
+// Talks to the Digital Life Analyzer server, ONLY for the Start/Stop lock: sign in, ask for a code by email, check a code.
+// Nothing about websites, tabs or time is ever sent here. Nothing here is logged.
+
+export const API_BASE = "http://127.0.0.1:8000/api/v1/tracking"; // development: the server runs on this PC (see manifest.json)
+const TIMEOUT_MS = 15_000; // the server is sending an email while we wait
+
+export function createBackendClient({ fetchFn = (...a) => fetch(...a), base = API_BASE } = {}) {
+  /** @returns {Promise<{ok: boolean, offline: boolean, status: number, data: any}>} never throws */
+  async function call(method, path, { token, body } = {}) {
+    let response;
+    try {
+      response = await fetchFn(`${base}${path}`, {
+        method,
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        headers: {
+          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      return { ok: false, offline: true, status: 0, data: null };
+    }
+    let data = null;
+    try { data = await response.json(); } catch { /* no readable answer */ }
+    return { ok: response.ok, offline: false, status: response.status, data };
+  }
+
+  return {
+    signIn: (email, password, installId) => call("POST", "/sign-in", { body: { email, password, install_id: installId } }),
+    getState: (token) => call("GET", "/state", { token }),
+    requestCode: (token, action) => call("POST", "/codes", { token, body: { action } }),
+    verify: (token, action, code) => call("POST", "/verify", { token, body: { action, code } }),
+  };
+}

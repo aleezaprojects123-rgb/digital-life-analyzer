@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sign in to Digital Life Analyzer</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 420px; margin: 40px auto; padding: 0 16px; font-size: 15px; }
+    label { display: block; margin-top: 12px; }
+    input { display: block; width: 100%; box-sizing: border-box; padding: 6px; font-size: 15px; }
+    button { margin-top: 16px; }
+    #result { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Sign in</h1>
+  <p>Signing in is needed to stop or start website recording: each time, a 6-digit code is emailed to your account.</p>
+  <p>Your email and password are sent to the Digital Life Analyzer server to sign in. The password is not saved in the browser.
+     The server keeps whether website recording is on or off for this browser. The websites you visit are never sent to it.</p>
+  <form id="form">
+    <label>Email <input id="email" type="email" autocomplete="username" required></label>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Sign in</button>
+  </form>
+  <p id="result" role="status"></p>
+  <script src="signin.js"></script>
+</body>
+</html>

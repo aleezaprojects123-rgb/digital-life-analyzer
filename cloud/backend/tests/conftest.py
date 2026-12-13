@@ -81,7 +81,8 @@ def build_client(engine, jwt_secret: str, encryption_key: str = TEST_ENCRYPTION_
 
     app.dependency_overrides[get_session] = test_session
     app.dependency_overrides[get_settings] = lambda: Settings(
-        _env_file=None, jwt_secret=jwt_secret, encryption_key=encryption_key
+        _env_file=None, jwt_secret=jwt_secret, encryption_key=encryption_key,
+        smtp_host="", smtp_from="",  # never a real mail server in a test, whatever is set on this PC
     )
     return TestClient(app)
 

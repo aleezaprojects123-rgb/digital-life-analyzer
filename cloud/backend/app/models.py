@@ -67,6 +67,48 @@ class PasswordResetToken(Base):
     used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class TrackingDevice(Base):
+    """One installation of the browser extension that signed in to an account. It holds no activity data: only whether
+    website recording is on or off there, and when that last changed."""
+
+    __tablename__ = "tracking_devices"
+    __table_args__ = (
+        UniqueConstraint("user_id", "install_id"),
+        UniqueConstraint("token_hash"),
+        CheckConstraint("state IN ('on', 'off')", name="state_known"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"))
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # A random id the extension made for itself. It names no person and no PC.
+    install_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    # SHA-256 of the extension's token, never the token. NULL after signing out.
+    token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The user's token_version at sign-in: a password reset raises it, which ends this sign-in too.
+    token_version: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(3), server_default="on")
+    state_changed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrackingCode(Base):
+    """One emailed code. Only a keyed hash of it is stored (app/security.py), tied to one installation and one action."""
+
+    __tablename__ = "tracking_codes"
+    __table_args__ = (CheckConstraint("action IN ('start', 'stop', 'sign_out')", name="action_known"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"))
+    device_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tracking_devices.id", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(8))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    # Wrong and right tries both count. At the limit the code is dead.
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Set when the code is used, or when a newer code replaces it. A code with used_at set never works.
+    used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class DailySummary(Base):
     """One summary per user per day (Contract 2). The summary JSON is stored encrypted with the
     server key (ENCRYPTION_KEY). The other columns hold no activity data."""

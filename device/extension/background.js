@@ -1,7 +1,9 @@
 // The service worker. It connects the browser's tab events to the TabLogger.
 //
-// It records nothing unless the Windows agent says (GET /status) that the user consented AND tracking is on.
-// No content scripts, no page content is read, no network except /status and /events, no storage, no alarms.
+// It records nothing unless the Windows agent says (GET /status) that the user consented AND tracking is on, and website
+// recording has not been stopped with an emailed code (tracking-lock.js).
+// No content scripts, no page content is read, no alarms. The network is /status and /events on this PC, plus the server's
+// sign-in and code routes (backend-client.js), which carry nothing about websites. Saved: only the lock's own state.
 // (Two timers only: a 3 second one-shot inside TabLogger that releases a period that ended because the browser lost focus, and the
 // 20 second keep-alive in keep-alive.js, which runs only while a period is open and stops by itself otherwise.)
 // A finished period is sent to the agent at once. A period that is still OPEN lives in memory only: Chrome may stop an
@@ -11,9 +13,26 @@ import { createStatusClient, createEventSender } from "./agent-status.js";
 import { TabLogger } from "./tab-logger.js";
 import { createKeepAlive } from "./keep-alive.js";
 import { createKeyDiagnostics } from "./key-diag.js";
+import { createTrackingLock } from "./tracking-lock.js";
+import { createBackendClient } from "./backend-client.js";
 
-const status = createStatusClient();
-const sender = createEventSender({ getStatus: () => status.get() });
+const agent = createStatusClient();
+const lock = createTrackingLock({
+  storage: { get: (key) => chrome.storage.local.get(key), set: (values) => chrome.storage.local.set(values) },
+  client: createBackendClient(),
+  // Stopped with a code: the page in front ends now and is kept, because it was recorded before the stop.
+  beforeChange: (next) => (next === "off" ? enqueue(() => logger.stop()) : undefined),
+  onChange: () => refresh(),
+});
+// Recording needs both: the agent's yes, and the lock being on.
+const status = {
+  async get() {
+    const answer = await agent.get();
+    return (await lock.isOn()) ? answer : { recording: false, noConsent: answer.noConsent };
+  },
+};
+// Events already closed were recorded while it was allowed, so sending them asks only the agent.
+const sender = createEventSender({ getStatus: () => agent.get() });
 const logger = new TabLogger({
   getStatus: () => status.get(),
   onEventClosed: (event) => sender.send(event),
@@ -75,10 +94,13 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (tab.active && (change.url !== undefined || change.title !== undefined)) refresh(tab.windowId);
 });
 chrome.windows.onFocusChanged.addListener((windowId) => refresh(windowId, true));
-chrome.runtime.onStartup.addListener(() => refresh());
-chrome.runtime.onInstalled.addListener(() => refresh());
+// Installed or started: the saved on/off value is kept as it is (the first time, it is written as ON).
+const begin = () => { lock.ensureSaved().catch(() => {}); refresh(); };
+chrome.runtime.onStartup.addListener(begin);
+chrome.runtime.onInstalled.addListener(begin);
 
-const fromOwnPopup = (sender) => sender?.id === chrome.runtime.id && sender?.url === chrome.runtime.getURL("popup.html");
+const fromOwnPage = (sender, page) => sender?.id === chrome.runtime.id && sender?.url === chrome.runtime.getURL(page);
+const fromOwnPopup = (sender) => fromOwnPage(sender, "popup.html");
 
 // The popup connects when it opens and disconnects when it closes. While it is open it holds the keyboard focus, and the
 // browser reports that as "no window in front". Knowing the popup is open lets the logger keep the current period going.
@@ -90,7 +112,13 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // The popup asks how many events there are. Only the extension's own popup page is answered.
 // It goes through the same queue, so the answer comes after the popup's own connection has been handled.
+// Start, Stop and sign-in requests are answered only for the popup and the sign-in page. Messages are never logged.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "dla-lock") {
+    if (!fromOwnPopup(sender) && !fromOwnPage(sender, "signin.html")) return false;
+    lock.handle(message).then(sendResponse, () => sendResponse({ error: "Something went wrong. Nothing has changed." }));
+    return true;
+  }
   if (!fromOwnPopup(sender) || message?.type !== "dla-summary") return false;
   enqueue(() => logger.summary()).then(sendResponse, () => sendResponse({ recording: false, eventCount: 0 }));
   return true;

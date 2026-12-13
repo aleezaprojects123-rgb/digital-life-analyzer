@@ -1,14 +1,41 @@
-"""Sending email. There is no real mailer yet: the MOCK mailer writes the message into the server log.
+"""Sending email.
 
-The password reset link is printed in the log where you started `uvicorn`. No email leaves this PC.
-A real mailer (SMTP or a mail service) replaces `LogMailer` later; routes only call `send_password_reset`.
+Two mailers share one interface:
+
+* `SmtpMailer` really sends, through the SMTP server named in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
+  `SMTP_PASSWORD`, `SMTP_FROM`). It is used as soon as `SMTP_HOST` and `SMTP_FROM` are set.
+* `LogMailer` is the development stand-in used without SMTP settings. It prints the password reset link in the server
+  log. It NEVER prints a tracking code and can not send one: a code that shows up in a log is not a second factor.
+
+Nothing here logs a code, a password or a server answer that could hold one.
 """
 
 import logging
+import smtplib
+import ssl
 import sys
+from email.message import EmailMessage
 from typing import Protocol
 
+from fastapi import Depends
+
+from .config import Settings, get_settings
+
 log = logging.getLogger("dla.mailer")
+
+SMTP_TIMEOUT_SECONDS = 10
+SSL_PORT = 465  # this port speaks TLS from the first byte; every other port must upgrade with STARTTLS
+
+# What the person asked for, in the words of the email.
+CODE_PURPOSES = {
+    "stop": "STOP website recording",
+    "start": "START website recording again",
+    "sign_out": "SIGN OUT of the browser extension",
+}
+
+
+class MailError(Exception):
+    """The email was not sent. The message never holds the code, the password or the server's answer."""
 
 
 def _show_in_server_log() -> None:
@@ -21,11 +48,18 @@ def _show_in_server_log() -> None:
 
 
 class Mailer(Protocol):
+    #: False when this mailer can not send tracking codes.
+    can_send_codes: bool
+
     def send_password_reset(self, to: str, link: str, valid_minutes: int) -> None: ...
+
+    def send_tracking_code(self, to: str, code: str, action: str, valid_minutes: int) -> None: ...
 
 
 class LogMailer:
     """MOCK: prints the reset link instead of emailing it. For development only."""
+
+    can_send_codes = False
 
     def send_password_reset(self, to: str, link: str, valid_minutes: int) -> None:
         _show_in_server_log()
@@ -36,7 +70,65 @@ class LogMailer:
             link,
         )
 
+    def send_tracking_code(self, to: str, code: str, action: str, valid_minutes: int) -> None:
+        raise MailError("no email server is configured")  # never printed, so never sent this way
 
-def get_mailer() -> Mailer:
+
+class SmtpMailer:
+    """Sends real email. The connection is always encrypted before the login is sent."""
+
+    can_send_codes = True
+
+    def __init__(self, settings: Settings):
+        self._host = settings.smtp_host.strip()
+        self._port = settings.smtp_port
+        self._username = settings.smtp_username.strip()
+        self._password = settings.smtp_password
+        self._sender = settings.smtp_from.strip()
+
+    def send_password_reset(self, to: str, link: str, valid_minutes: int) -> None:
+        self._send(
+            to,
+            "Reset your Digital Life Analyzer password",
+            f"Use this link to set a new password. It works once and for {valid_minutes} minutes:\n\n{link}\n\n"
+            "If you did not ask for this, you can ignore this email.\n",
+        )
+
+    def send_tracking_code(self, to: str, code: str, action: str, valid_minutes: int) -> None:
+        self._send(
+            to,
+            "Your Digital Life Analyzer code",
+            f"Someone asked to {CODE_PURPOSES[action]} with your account.\n\n"
+            f"Code: {code}\n\n"
+            f"It works once and for {valid_minutes} minutes. If you did not ask for this, do not share the code; "
+            "nothing changes without it.\n",
+        )
+
+    def _send(self, to: str, subject: str, body: str) -> None:
+        message = EmailMessage()
+        message["From"] = self._sender
+        message["To"] = to
+        message["Subject"] = subject
+        message.set_content(body)
+        try:
+            context = ssl.create_default_context()  # checks the server's certificate and name
+            if self._port == SSL_PORT:
+                server = smtplib.SMTP_SSL(self._host, self._port, timeout=SMTP_TIMEOUT_SECONDS, context=context)
+            else:
+                server = smtplib.SMTP(self._host, self._port, timeout=SMTP_TIMEOUT_SECONDS)
+            with server:
+                if self._port != SSL_PORT:
+                    server.starttls(context=context)  # raises if the server can not encrypt: nothing is sent in clear
+                if self._username:
+                    server.login(self._username, self._password)
+                server.send_message(message)
+        except (OSError, smtplib.SMTPException) as error:
+            # The kind of failure only: the server's answer can repeat the message.
+            raise MailError(type(error).__name__) from None
+
+
+def get_mailer(settings: Settings = Depends(get_settings)) -> Mailer:
     """FastAPI dependency. The tests replace it with one that records the message."""
+    if settings.smtp_host.strip() and settings.smtp_from.strip():
+        return SmtpMailer(settings)
     return LogMailer()

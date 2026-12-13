@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     app_base_url: str = ""
     # How long a password reset link works (minutes).
     reset_token_minutes: int = 30
+    # Sending email (app/mailer.py). Without SMTP_HOST and SMTP_FROM no real email is sent and no tracking code can be asked for.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
     # Web addresses allowed to call the API from a browser, separated by commas.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 

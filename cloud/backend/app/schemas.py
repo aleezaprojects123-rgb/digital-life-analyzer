@@ -2,7 +2,7 @@
 
 import datetime as dt
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field
 
@@ -44,6 +44,46 @@ class ResetPasswordIn(BaseModel):
 
     token: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
+
+
+TrackingAction = Literal["start", "stop", "sign_out"]
+
+
+class TrackingSignInIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: Annotated[str, BeforeValidator(_tidy_email), Field(min_length=1, max_length=254)]
+    password: str = Field(min_length=1, max_length=MAX_PASSWORD_LENGTH)
+    install_id: uuid.UUID
+
+
+class TrackingStateOut(BaseModel):
+    state: Literal["on", "off"]
+    changed_at: dt.datetime
+
+
+class TrackingSignInOut(TrackingStateOut):
+    device_token: str
+    email: str
+
+
+class TrackingCodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: TrackingAction
+
+
+class TrackingCodeOut(BaseModel):
+    requested_at: dt.datetime
+    expires_at: dt.datetime
+    resend_after_seconds: int
+
+
+class TrackingVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: TrackingAction
+    code: str = Field(pattern=r"^[0-9]{6}$")
 
 
 class MessageOut(BaseModel):

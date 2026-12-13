@@ -31,7 +31,7 @@ afterEach(() => {
  * `windows`: { id: { focused, incognito, hidden, tab: { id, url, title, incognito, active } } }
  *   hidden: true  = like a private window the extension may not see: windows.get throws.
  */
-async function load(windows, { recording = true } = {}) {
+async function load(windows, { recording = true, saved = {}, server } = {}) {
   const calls = { query: [], get: [], getLastFocused: 0, ping: 0 };
   // The keep-alive interval is faked: tests run its ticks by hand and look at when it was started and stopped.
   const timers = [];
@@ -50,7 +50,12 @@ async function load(windows, { recording = true } = {}) {
   const event = (name) => ({ addListener: (fn) => { listeners[name] = fn; } });
   let lastFocused = Object.keys(windows).map(Number).find((id) => windows[id].focused) ?? Number(Object.keys(windows)[0]);
 
+  const stored = structuredClone(saved); // chrome.storage.local
   globalThis.chrome = {
+    storage: { local: {
+      get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
+      set: async (values) => { Object.assign(stored, structuredClone(values)); },
+    } },
     runtime: { id: EXT_ID, getPlatformInfo: async () => { calls.ping++; return { os: "win" }; }, getURL: (p) => `chrome-extension://${EXT_ID}/${p}`, onStartup: event("startup"), onInstalled: event("installed"), onMessage: event("message"), onConnect: event("connect") },
     tabs: {
       onActivated: event("activated"),
@@ -80,6 +85,7 @@ async function load(windows, { recording = true } = {}) {
   };
   const posted = [];
   globalThis.fetch = async (url, init) => {
+    if (url.startsWith("http://127.0.0.1:8000/")) return server(url, init); // the lock's server
     if (init?.method === "POST") {
       posted.push({ url, headers: init.headers, body: JSON.parse(init.body) });
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
@@ -93,6 +99,7 @@ async function load(windows, { recording = true } = {}) {
   await import(`../background.js?case=${++loads}`);
 
   const api = {
+    stored,
     calls,
     timers,
     setRecording(value) { recording = value; },
@@ -642,4 +649,76 @@ test("key diagnostic in the real worker: one shape-only line per Reel code chang
   } finally {
     console.info = realInfo;
   }
+});
+
+// ---- the Start/Stop lock through the real service worker ----------------------------------------------------------------
+
+/** The server's answers for one stop: sign-in, a code by email, and the code accepted. */
+const lockServer = () => async (url) => {
+  const data = url.endsWith("/sign-in")
+    ? { device_token: "device-token", email: "ali@example.com", state: "on", changed_at: "2026-12-13T08:00:00Z" }
+    : url.endsWith("/codes")
+      ? { requested_at: "2026-12-13T10:00:00Z", expires_at: "2026-12-13T10:10:00Z", resend_after_seconds: 60 }
+      : { state: "off", changed_at: "2026-12-13T10:00:30Z" };
+  return { ok: true, status: 200, json: async () => data };
+};
+
+async function ask(bg, request, sender = { id: EXT_ID, url: POPUP_URL }) {
+  let answered;
+  const keptOpen = bg.listeners.message({ type: "dla-lock", ...request }, sender, (reply) => { answered = reply; });
+  if (keptOpen === true) await flush();
+  return { keptOpen, answered };
+}
+
+test("stopping with a code keeps the page recorded so far, and then nothing more is recorded", async () => {
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } }, { server: lockServer() });
+  await bg.navigate(1, tab(1, "https://b.example.com/"));
+  assert.equal(bg.posted.length, 1);
+  await ask(bg, { op: "signIn", email: "ali@example.com", password: "test-password-1" });
+  await ask(bg, { op: "requestCode", action: "stop" });
+  await bg.navigate(1, tab(1, "https://c.example.com/")); // still recording while the code is on its way
+  assert.equal(bg.posted.length, 2);
+  const { answered } = await ask(bg, { op: "verify", code: "042137" });
+  assert.equal(answered.tracking, "off");
+  assert.equal(bg.posted.length, 3, "the page that was in front when it stopped is sent");
+  await bg.navigate(1, tab(1, "https://d.example.com/"));
+  await bg.navigate(1, tab(1, "https://e.example.com/"));
+  assert.equal(bg.posted.length, 3);
+  assert.equal((await bg.count()).recording, false);
+});
+
+test("a restarted service worker that finds 'off' saved records nothing", async () => {
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } }, { saved: { dlaLock: { tracking: "off" } } });
+  bg.listeners.startup();
+  await flush();
+  await bg.navigate(1, tab(1, "https://b.example.com/"));
+  await bg.navigate(1, tab(1, "https://c.example.com/"));
+  assert.equal(bg.posted.length, 0);
+  assert.equal(bg.stored.dlaLock.tracking, "off");
+});
+
+test("installing saves 'on' and recording starts by itself, but only if the agent allows it", async () => {
+  const allowed = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } });
+  allowed.listeners.installed();
+  await flush();
+  assert.equal(allowed.stored.dlaLock.tracking, "on");
+  await allowed.navigate(1, tab(1, "https://b.example.com/"));
+  assert.equal(allowed.posted.length, 1);
+
+  const noConsent = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } }, { recording: false });
+  noConsent.listeners.installed();
+  await flush();
+  await noConsent.navigate(1, tab(1, "https://b.example.com/"));
+  assert.equal(noConsent.posted.length, 0);
+});
+
+test("only the popup and the sign-in page may ask for stop, start or sign-in", async () => {
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } });
+  for (const sender of [{ id: "someotherextensionidxxxxxxxxxxxx", url: POPUP_URL }, { id: EXT_ID, url: "https://evil.example/" }, { id: EXT_ID, url: `chrome-extension://${EXT_ID}/other.html` }]) {
+    const result = await ask(bg, { op: "view" }, sender);
+    assert.equal(result.keptOpen, false);
+    assert.equal(result.answered, undefined);
+  }
+  const page = await ask(bg, { op: "view" }, { id: EXT_ID, url: `chrome-extension://${EXT_ID}/signin.html` });
+  assert.equal(page.answered.tracking, "on");
 });

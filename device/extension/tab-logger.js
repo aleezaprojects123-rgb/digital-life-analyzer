@@ -127,6 +127,12 @@ export class TabLogger {
     }
   }
 
+  /** Website recording was stopped on purpose: the period in front ends now and is kept. */
+  stop(atMs = this.now()) {
+    this.flush();
+    if (this.open) this.#close(atMs);
+  }
+
   /** Throws away the unfinished period without an event. If it was the one that carried a count, that count is given back. */
   #dropOpen() {
     const open = this.open;
