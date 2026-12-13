@@ -1,17 +1,23 @@
 # DLA browser extension (Chrome and Edge, Manifest V3)
 
+## Start/Stop lock and heartbeat (13 Dec 2026)
+
+Website recording is on from installation (and still records nothing until the Windows app reports consent). **Stop** and **Start** in the popup each need a 6-digit code emailed to the account you sign in to (extension options page). Signing out needs a code too. If the server cannot be reached, nothing changes. Every 30 seconds the extension tells the agent it is there and whether recording is on (`POST /extension-state`), so the dashboard can show "tracking was off from X to Y".
+
+To try it you need the backend running on `http://127.0.0.1:8000` with `alembic upgrade head` applied, SMTP settings in its `.env` (see `cloud/backend/README.md`) and an account (`http://127.0.0.1:8000/docs`).
+
 ## Current state: active-tab logging (F1), only after consent
 
 The extension logs which website is in front, **but only while the Windows agent says the user has agreed and tracking is on**. Until then it records nothing.
 
 What it does:
 
-1. Asks the agent one question, `GET http://127.0.0.1:49721/status` (with the header `X-DLA-Extension-Id: <its own ID>`, because the browser sends no Origin for this request), and records **only if both `consented` and `trackingEnabled` are `true`**. If the agent is not running, does not answer, or answers anything unexpected, that counts as **no consent**. The answer is cached for 10 seconds (never more than 15) and re-checked when tabs change. No alarms. The only timers are a 3 second one-shot after the browser loses focus, and a 20 second keep-alive that runs only while a period is being recorded (see "Why the keep-alive" below).
+1. Asks the agent one question, `GET http://127.0.0.1:49721/status` (with the header `X-DLA-Extension-Id: <its own ID>`, because the browser sends no Origin for this request), and records **only if both `consented` and `trackingEnabled` are `true`**. If the agent is not running, does not answer, or answers anything unexpected, that counts as **no consent**. The answer is cached for 10 seconds (never more than 15) and re-checked when tabs change. One 30 second alarm sends the heartbeat. The only timers are a 3 second one-shot after the browser loses focus, and a 20 second keep-alive that runs only while a period is being recorded (see "Why the keep-alive" below).
 2. While allowed, it follows the active tab of the focused browser window (tab switches, page changes including single-page-app navigation, and the browser losing focus, which ends the event).
 3. Each period becomes **one Contract 1 event** (`contracts/event-schema.md`): all the fields of `contracts/event-schema.md`, `source: "extension"`, `domain` from `getDomain`, `url` from `sanitizeUrl`, `platform`, `activity_type`, `content_count`, no label yet, UTC times in whole seconds, `duration_seconds = end - start`, a random unique `id`, `schema_version: "1"`.
 4. Events are kept **in memory only**. The popup shows "N events this session" while recording is allowed, and otherwise says "Nothing is being recorded."
 
-What it never does: read page content (there are **no content scripts**), record private windows (`"incognito": "not_allowed"`), record internal pages (`chrome://`, `edge://`, `about:`, `file:`, extension pages, the new-tab page), record hidden sites (the `isHiddenSite` hook; no setting exists yet, so it always says "not hidden"), use storage or alarms, or make any network request other than `/status`. (The one recurring timer is the keep-alive, which makes a harmless `chrome.runtime.getPlatformInfo()` call and reads nothing.)
+What it never does: read page content (there are **no content scripts**), record private windows (`"incognito": "not_allowed"`), record internal pages (`chrome://`, `edge://`, `about:`, `file:`, extension pages, the new-tab page), record hidden sites (the `isHiddenSite` hook; no setting exists yet, so it always says "not hidden"), save anything but the lock's own state, or send website data anywhere but the agent on this PC. (The one recurring timer is the keep-alive, which makes a harmless `chrome.runtime.getPlatformInfo()` call and reads nothing.)
 
 **Not done yet** (do not assume any of these work): hidden-site settings, store publishing.
 
@@ -40,7 +46,7 @@ Chrome and Edge stop an idle MV3 service worker after about 30 seconds without e
 
 ## Permissions (and why)
 
-See [PERMISSIONS.md](PERMISSIONS.md). In short: `tabs` (to read the active tab's URL and title) and one host permission, `http://127.0.0.1:49721/*` (to ask the agent for `/status`). Nothing else.
+See [PERMISSIONS.md](PERMISSIONS.md). In short: `tabs` (to read the active tab's URL and title), `storage` (the lock's state), `alarms` (the heartbeat) and two host permissions on this PC, for the agent and the sign-in server.
 
 ## For developers only
 
@@ -102,10 +108,12 @@ See the manual test steps in the Day 2 report, or `device/DAY2-TEST-CHECKLIST.md
 | `manifest.json` | Manifest V3: `tabs` permission, the one local host permission, the development `key`, module service worker, not allowed in private windows. |
 | `background.js` | The service worker. Connects tab and window events to the logger. |
 | `tab-logger.js` | The logic: one open period, closes into one Contract 1 event. No browser calls, so it is testable in Node. |
-| `agent-status.js` | The only network call: `GET /status`, strict checking, 10 second cache. |
+| `agent-status.js` | Calls to the agent: status (10 second cache), events and the heartbeat. |
+| `tracking-lock.js`, `backend-client.js` | The Start/Stop lock and its calls to the server. |
+| `lock-view.js`, `signin.html`, `signin.js` | What the popup shows for the lock; the sign-in page. |
 | `url-sanitizer.js` | `sanitizeUrl`, `getDomain`, `isHiddenSite` (hook, always false for now). |
 | `sensitive-domains.js` | Sites whose page titles are never kept (first version, to review). |
-| `popup.html`, `popup.js` | The popup: "N events this session" only while recording is allowed. |
+| `popup.html`, `popup.js` | The popup: what is being recorded, and Stop/Start. |
 | `PERMISSIONS.md` | Permission justifications for store review. |
 | `test/*.test.js`, `test/schema-check.js` | Automatic tests and a small schema checker. |
 

@@ -1,14 +1,17 @@
 # Digital Life Analyzer: project rules
 
+> **PENDING APPROVAL (13 Dec 2026):** the changes about the emailed-code lock and tracking gaps need the approval of both Aleeza and Fatima before they are pushed.
+
 University team project (Windows only). Two people: Aleeza owns `device/`, Fatima owns `cloud/`. `contracts/` is shared and needs both approvals.
 
 ## What we are building
-- A **Chrome/Edge extension (Manifest V3)**: the collector for websites. It logs the active website, with start, end and duration, and counts content items where they can be told apart reliably.
+- A **Chrome/Edge extension (Manifest V3)**: the collector for websites. It logs the active website, with start, end and duration, and counts content items where they can be told apart reliably. It records websites by itself once consent is given; stopping it, and starting it again, each need a 6-digit code emailed to the signed-in account.
 - A background Windows agent written in **C# (.NET 10)**, tray icon only. It checks consent, receives the extension's events on `127.0.0.1`, stamps the recording session, optionally adds the title and artist that the Windows media controls show for a playing browser tab, and stores the events.
 - **Screen capture (on since 10 Dec 2026):** while tracking is on, the agent also screenshots the window in front every few seconds, reads it with Windows OCR, and labels it with rules. The screenshot and the text stay in memory and are never saved. Only an activity period is stored: category, program name, start and end, whether media was playing, and how strong the evidence was (`contracts/activity-period.schema.json`).
+- **Tracking gaps:** the agent records when tracking was off (stopped with a code, paused or quit from the tray, app ended unexpectedly, extension not answering while Chrome or Edge is open), shows it in reports, keeps it 30 days (`contracts/tracking-gap.schema.json`). To notice a silent extension it checks whether Chrome or Edge has a window open.
 - The flow is: Chrome extension -> C# agent -> local SQLite database (events use the schema in `contracts/event-schema.md`; activity periods have their own table; both kept 30 days) -> analytics / UI. Activity periods are shown separately and never added to website totals. There is no idle tracking.
 - An on-device AI model (ONNX Runtime) labels website time as Study, Work, Entertainment, Social Media or Other, with a confidence score. Low confidence becomes "Other". A rule-based fallback works if the model is off. Activity periods use their own nine categories, rules only.
-- Only encrypted daily summaries (`contracts/summary-format.md`) go to the cloud. Never raw events, screenshots, screen or page text, or window titles.
+- Only encrypted daily summaries (`contracts/summary-format.md`) go to the cloud. Never raw events, screenshots, screen or page text, or window titles. The one other thing that leaves the PC is the Start/Stop lock's account traffic: email and password to sign in, then on/off state and code requests. No activity goes with it.
 - Cloud side (Fatima): FastAPI + PostgreSQL, React dashboard, Stripe test mode.
 
 ## Hard rules
@@ -16,7 +19,8 @@ University team project (Windows only). Two people: Aleeza owns `device/`, Fatim
 - Nothing is captured without consent to the current consent text, while tracking is paused, or while the PC is locked. Excluded programs are never screenshotted.
 - If what is read or stored changes, update `ConsentText` and raise its version first, so everyone is asked again.
 - No keystroke logging. The extension never records private windows (screen capture cannot tell them apart, and the consent text says so).
-- Raw events and activity periods stay on the PC. Everything must work offline.
+- Raw events, activity periods and tracking gaps stay on the PC. Recording must work offline (Stop and Start need the server: offline, nothing changes).
+- Website recording is switched only after the server accepts an emailed code. Tray Pause and Quit never need a code. Codes are stored only as hashes and never logged.
 - The extension skips hidden sites before anything is read (screen capture cannot).
 - Tracking must stay light: low CPU and memory.
 - The agent must be packaged as a normal `.exe` that starts with Windows; users never run code.
@@ -34,7 +38,7 @@ University team project (Windows only). Two people: Aleeza owns `device/`, Fatim
 4. Every label has a category (Study, Work, Entertainment, Social Media, Other) and a confidence. Low confidence falls back to uncertain `Other` (F6). *(Changed 10 Dec 2026: the "no screenshots or OCR" part was dropped; see rule 5.)*
 5. *(Changed 10 Dec 2026.)* No keystroke logging. Screenshots and the text read from them are used only in memory on the device, never stored and never uploaded (only the label and program name are kept).
 6. Hidden sites are skipped by the extension before anything is read (F7). *(Gap: screen capture does not know about hidden sites.)*
-7. Only encrypted summaries leave the PC, never raw events, screenshots or page text (F8).
+7. Only encrypted summaries leave the PC, never raw events, screenshots or page text (F8). *(Changed 13 Dec 2026: signing in for the Start/Stop lock also sends the account's email, password and on/off state; no activity.)*
 
 ## Team decisions (agreed 26 Oct 2026, not in the PRD)
 1. **URL:** the extension stores a sanitized URL: scheme, domain and path only. Query string and fragment are always removed. Long random-looking path segments and known sensitive patterns (reset or login tokens, session ids, email or account ids) are masked with `*`. Cleaning happens inside the extension before anything is sent. The URL stays on the PC and is never synced. `domain` is kept too, and reports use `domain`.
@@ -46,3 +50,4 @@ University team project (Windows only). Two people: Aleeza owns `device/`, Fatim
 7. **Private/incognito windows:** the extension records nothing. *(Changed 10 Dec 2026: screen capture reads them like any other window, because it cannot tell them apart.)*
 8. **Privacy:** the extension never reads message bodies, inboxes, DMs, input fields or typed text. Mask sensitive titles. *(Changed 10 Dec 2026: screen capture reads whatever is visible, including these, in memory only; programs can be excluded in `excluded-apps.json`.)*
 9. **Extension distribution:** one shared extension codebase, released through the official stores only. Order: build and test unpacked in Edge and the agent; publish to Microsoft Edge Add-ons as Hidden; test the store build with the Windows agent (consent, communication, tracking); then make it public. Then prepare Chrome from the same code, pay the one-time Chrome Web Store fee, submit with icons, screenshots, description, privacy policy URL, permission justifications and data-use disclosures, and publish after approval. Users install the DLA Windows app, complete consent and setup, then install the extension from the official store. No unofficial install instructions for end users. Unpacked loading is developer-only. A hosted privacy policy page is required before submission. The store release is after the 15-day sprint; the demo uses the unpacked extension.
+10. **Start/Stop lock (13 Dec 2026):** asked for by the teacher. It covers website recording only. Removing or disabling the extension cannot be prevented; it shows up as a tracking gap.

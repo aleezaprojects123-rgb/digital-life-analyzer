@@ -1,11 +1,13 @@
-// Asks the Windows agent: "may I record right now?" (GET /status on 127.0.0.1)
-// and sends finished browser activity events (POST /events on 127.0.0.1).
+// Asks the Windows agent: "may I record right now?" (GET /status on 127.0.0.1),
+// sends finished browser activity events (POST /events), and every 30 seconds says "I am here, recording is on/stopped"
+// (POST /extension-state), so the agent can record when tracking was off.
 //
-// These are the ONLY network requests the extension makes.
+// Apart from the lock's sign-in and codes (backend-client.js), these are the ONLY network requests the extension makes.
 // Anything other than a clear "consented: true AND trackingEnabled: true" means NO recording.
 
 export const STATUS_URL = "http://127.0.0.1:49721/status";
 export const EVENTS_URL = "http://127.0.0.1:49721/events";
+export const STATE_URL = "http://127.0.0.1:49721/extension-state";
 export const CACHE_MS = 10_000; // must stay at or under 15 seconds
 const TIMEOUT_MS = 2_000;
 
@@ -65,6 +67,36 @@ export function createStatusClient({
       return value;
     },
   };
+}
+
+/** Which browser this is, so the agent knows which program to expect the next heartbeat from. */
+export function browserName(userAgent) {
+  return /\bEdg\//.test(userAgent ?? "") ? "edge" : "chrome";
+}
+
+/** "I am here." Two words and nothing else. A failure is ignored: the next beat is 30 seconds away. */
+export async function sendHeartbeat({ stopped, browser }, {
+  fetchFn = (...a) => fetch(...a),
+  url = STATE_URL,
+  extensionId = globalThis.chrome?.runtime?.id,
+} = {}) {
+  try {
+    const response = await fetchFn(url, {
+      method: "POST",
+      cache: "no-store",
+      credentials: "omit",
+      headers: {
+        "Content-Type": "application/json",
+        ...(extensionId ? { [ID_HEADER]: extensionId } : {}),
+      },
+      body: JSON.stringify({ state: stopped ? "off" : "on", browser }),
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 /**

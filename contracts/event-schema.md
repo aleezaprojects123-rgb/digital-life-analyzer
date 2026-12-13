@@ -1,5 +1,7 @@
 # Contract 1: Event schema (version 1)
 
+> **PENDING APPROVAL (13 Dec 2026):** the section "Stop/Start lock and tracking gaps" and the other lines dated 13 Dec 2026 need the approval of both Aleeza and Fatima.
+
 Status: **revised to add screen capture; approved by both Fatima and Aleeza on 2026-12-11** (this is a shared file: any change needs approval from both Aleeza and Fatima).
 The machine-readable version is [event.schema.json](event.schema.json). If the two ever disagree, fix them together.
 
@@ -14,12 +16,20 @@ desktop (`agent`) events, `app`, `idle` or `presence`, and it now lists the fiel
 
 The local program now also reads the screen. This does **not** change the event fields below: events still come only from the extension.
 
-- While tracking is on and the user has accepted the current consent text (version 3), the program screenshots the window in front every few seconds and reads it with Windows OCR.
+- While tracking is on and the user has accepted the current consent text (version 4 since 13 Dec 2026), the program screenshots the window in front every few seconds and reads it with Windows OCR.
 - The screenshot and the text are processed **in memory only**. They are never written to disk, the database or a log, and never sent anywhere.
 - What is stored is an **activity period**, in its own SQLite table, described by [activity-period.schema.json](activity-period.schema.json): start, end, duration, category (nine categories), evidence state, status, method, program name, and whether media was playing.
 - No screenshot is taken while tracking is paused, the PC is locked, or consent is missing or outdated. An **excluded program** is never screenshotted; only the start and end time are kept, without its name.
 - Screen capture reads whatever is visible, including private (incognito) windows, hidden sites, messages and typed text. It cannot tell them apart.
 - Activity periods are deleted after 30 days, stay on the PC, and are never added to website totals.
+
+## Stop/Start lock and tracking gaps (added 13 Dec 2026)
+
+Events are unchanged. Two things were added around them:
+
+- **Lock:** the extension records websites by itself once consent is given. Stopping and starting it each need a code emailed to the signed-in account. The server keeps the account's email and password hash, a random installation id, on/off and when it changed, and hashed codes. No event or activity goes to the server.
+- **Heartbeat:** every 30 seconds the extension sends the agent on 127.0.0.1 `POST /extension-state` with exactly `{"state": "on" | "off", "browser": "chrome" | "edge"}`. It is refused without consent or from an extension that is not on the allowlist.
+- **Gaps:** the agent stores when tracking was off, and why, in its own tables (30 days) and adds them to reports as `trackingGaps`, described by [tracking-gap.schema.json](tracking-gap.schema.json). They are never synced and are not part of any total.
 
 ## Purpose
 
@@ -187,7 +197,7 @@ All examples use made-up test data.
 4. Every label has a category (Study, Work, Entertainment, Social Media, Other) and a confidence. Low confidence falls back to uncertain `Other` (F6). *(Changed 10 Dec 2026: the "no screenshots or OCR" part was dropped; see rule 5.)*
 5. *(Changed 10 Dec 2026.)* No keystroke logging. Screenshots and the text read from them are used only in memory on the device, never stored and never uploaded (only the label and program name are kept).
 6. Hidden sites are skipped by the extension before anything is read (F7). *(Gap: screen capture does not know about hidden sites.)*
-7. Only encrypted summaries leave the PC, never raw events, screenshots or page text (F8).
+7. Only encrypted summaries leave the PC, never raw events, screenshots or page text (F8). *(Changed 13 Dec 2026: signing in for the Start/Stop lock also sends the account's email, password and on/off state; no activity.)*
 
 ### Team decisions (agreed 26 Oct 2026, not in the PRD)
 1. **URL:** the extension stores a sanitized URL: scheme, domain and path only. Query string and fragment are always removed. Long random-looking path segments and known sensitive patterns (reset or login tokens, session ids, email or account ids) are masked with `*`. Cleaning happens inside the extension before anything is sent. The URL stays on the PC and is never synced. `domain` is kept too, and reports use `domain`.

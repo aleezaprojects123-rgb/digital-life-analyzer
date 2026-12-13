@@ -54,9 +54,15 @@ internal static class Program
         // consent text and raise its Version, so everyone is asked again.
         Dla.Agent.Storage.IActivityPeriodStore? activityStore = null;     // set when the link opens the database
         Func<bool>? hasMediaProvider = null;
+        Dla.Agent.Gaps.TrackingGapMonitor? gapMonitor = null;      // records when tracking is off; created with the link
         using var host = new AgentHost(
             gate,
-            createTray: () => new TrayController(state, dashboard),
+            createTray: () =>
+            {
+                var tray = new TrayController(state, dashboard);
+                tray.QuitRequested += (_, _) => gapMonitor?.NoteQuit();   // only a chosen Quit is a gap, not logoff or shutdown
+                return tray;
+            },
             createLink: () =>
             {
                 var status = new AgentStatusProvider(gate, state);
@@ -76,12 +82,23 @@ internal static class Program
                         return media.Timeline.Overlapping(now.AddSeconds(-3), now, now)
                             .Any(s => string.Equals(s.State.Playback, "playing", StringComparison.OrdinalIgnoreCase));
                     };
-                    reports = new Dla.Agent.Reports.ReportService(new Dla.Agent.Reports.ReportGenerator(db.Store));
+                    Dla.Agent.Gaps.TrackingGapStore? gaps = null;
+                    try
+                    {
+                        gaps = Dla.Agent.Gaps.TrackingGapStore.Open(db.DatabasePath);
+                        gapMonitor = new Dla.Agent.Gaps.TrackingGapMonitor(gaps, () => gate.HasConsent, state, log: log);
+                        gapMonitor.Start();
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Write($"Tracking gaps cannot be recorded ({ex.GetType().Name}).");
+                    }
+                    reports = new Dla.Agent.Reports.ReportService(new Dla.Agent.Reports.ReportGenerator(db.Store, gaps: gaps));
                 }
                 var ui = Dla.Agent.Link.UiAccess.Create(store.DataDir, log);     // the secret the separate window reads to ask for reports
                 // The dashboard files are served with the CURRENT secret in the page (asked for on every request), so the page can ask for reports.
                 var files = new Dla.Agent.Dashboard.StaticFiles(uiFolder, () => ui?.Token, log);
-                return new LocalStatusLink(AgentLinkConfig.Load(store.DataDir), status, log, sink: sink, media: media, owned: upkeep, reports: reports, ui: ui, files: files);
+                return new LocalStatusLink(AgentLinkConfig.Load(store.DataDir), status, log, sink: sink, media: media, owned: upkeep, reports: reports, ui: ui, files: files, gaps: gapMonitor);
             },
             log: log,
             startup: new StartupRegistration(new RunKeyEntry(), log: log),     // the ONE start-with-Windows entry, set up only after consent
@@ -96,6 +113,7 @@ internal static class Program
 
         // The icon is removed and the link is closed on every way out: Quit, logoff or shutdown, a crash, application exit and process exit.
         using var exitSource = new SystemExitSource();
+        exitSource.Crash += _ => gapMonitor?.NoteCrash();   // subscribed before the cleanup, which closes the monitor
         using var cleanup = new ExitCleanup(host, exitSource, log);
 
         var launcher = new AgentLauncher(onboarding, host, h => RunUntilQuit(h, cleanup), log);

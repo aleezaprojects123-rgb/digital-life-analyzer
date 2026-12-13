@@ -77,7 +77,7 @@ All routes are under `/api/v1`. You can try them on the interactive page at http
 
 ### Password reset and the mock mailer
 
-There is **no real email yet**. The mock mailer (`app/mailer.py`) writes the message into the **server log**, in the window where you started `uvicorn`:
+Without email settings (see "Email settings" below) the mock mailer (`app/mailer.py`) writes the reset message into the **server log**, in the window where you started `uvicorn`:
 
 ```
 INFO:     dla.mailer: MOCK MAILER (no email is sent). Password reset link for ali@example.com, valid 30 minutes, works once: http://localhost:5173/reset-password#token=...
@@ -86,7 +86,7 @@ INFO:     dla.mailer: MOCK MAILER (no email is sent). Password reset link for al
 - The link holds a random one-time token (256 bits). It works **once** and **expires after 30 minutes** (`RESET_TOKEN_MINUTES` in `.env` changes this). Asking for a new link cancels the older ones. Using a link also cancels all other links of that account.
 - Only a SHA-256 hash of the token is stored, so a copy of the database holds no working links. The token is after the `#` in the link, so a browser never sends it to any server.
 - The link starts with `APP_BASE_URL` from `.env` (the dashboard's address), or `http://localhost:5173` if that is empty. The dashboard page that opens it comes in step 4 of Day 3.
-- **The log holds a working link. That is fine for development only.** Before a real launch, replace `LogMailer` with a real mailer; the routes only call `send_password_reset`, so nothing else changes. Never turn this mock on for a server other people use.
+- **The log holds a working link. That is fine for development only.** Before a real launch, set the email settings so the real mailer is used. Never leave the mock on for a server other people use.
 
 ### Logging out
 

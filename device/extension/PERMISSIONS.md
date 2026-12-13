@@ -1,6 +1,6 @@
 # Permission justifications (for store review)
 
-Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension asks for exactly two things: `tabs` and the local agent address.
+Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension asks for `tabs`, `storage`, `alarms`, the local agent address and the sign-in server address.
 
 ## `tabs`
 
@@ -14,15 +14,27 @@ Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension 
 - No content scripts: the extension never reads what is on a page, form fields or anything typed. It does not read captions, creators, audio, hashtags or any other content of what the user watches: it measures behaviour (which platform, what kind of activity, how long, how many items), not content.
 - To count items (for example Reels watched) it compares the address of the page with the address it saw before. The item id in that address is held in memory only to notice a change; it is never stored or sent.
 
+## `storage`
+
+**Used for:** the Start/Stop lock's own state only: on or off and when it changed, a random id for this installation, the account's email address, a sign-in token that opens only the lock's routes, and whether a code is being waited for. Never a password, a code, a website or a title.
+
+## `alarms`
+
+**Used for:** one alarm every 30 seconds that sends the heartbeat below, so the Windows app can show when tracking was off.
+
+## Host permission: `http://127.0.0.1:8000/*`
+
+**Used for:** signing in and asking for and checking the emailed Start/Stop codes. Sends the email address and password (sign-in only), the installation id and the code. No website or activity data. This is a development address: a store build needs the real HTTPS server address here and in `backend-client.js`.
+
 ## Host permission: `http://127.0.0.1:49721/*`
 
-**Used for:** one read-only request, `GET /status`, to the companion Windows app running on the same PC, to learn whether the user has consented and whether tracking is on, and `POST /events` to hand it finished activity events.
+**Used for:** one read-only request, `GET /status`, to the companion Windows app running on the same PC, to learn whether the user has consented and whether tracking is on, `POST /events` to hand it finished activity events, and `POST /extension-state` ("recording is on or off, in this browser").
 
-**How it is limited:** the address is the user's own computer (loopback), so no data goes to any other server. The status request carries nothing about the user (only the extension's own ID in a header, so the app knows which extension is asking), and the answer is three fields: `consented`, `trackingEnabled`, `consentVersion`. The extension makes no other network request.
+**How it is limited:** the address is the user's own computer (loopback), so no data goes to any other server. The status request carries nothing about the user (only the extension's own ID in a header, so the app knows which extension is asking), and the answer is three fields: `consented`, `trackingEnabled`, `consentVersion`. The only other requests are the sign-in and code requests above.
 
 ## Not requested
 
-`storage`, `alarms`, `idle`, `scripting`, `activeTab`, `history`, `cookies`, `webRequest`, any website host permission, content scripts, optional permissions, externally connectable pages.
+`idle`, `scripting`, `activeTab`, `history`, `cookies`, `webRequest`, any website host permission, content scripts, optional permissions, externally connectable pages.
 
 ## Before submitting
 

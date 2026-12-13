@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { activityLabel, barHeights, conicGradient, DONUT_COLORS, DOMAIN_TO_PLATFORM, gridlines, QUALIFYING_CARD_SECONDS, resolveQuickSites, statusBadge } from "./model.js";
-import { countWord, formatDuration, formatDurationShort } from "./format.js";
+import { countWord, formatDuration, formatDurationShort, formatMoment } from "./format.js";
 import { PLATFORM_ICON_NAMES, platformIconUrl } from "./platformIcons.js";
 import { parseItemUrl } from "./dataSource.js";
 
@@ -390,6 +390,40 @@ export function Comparison({ comparison, label }) {
  * Categorized desktop activity periods (Contract 4). Kept strictly separate from website visit totals and cards.
  * Process names and categories are untrusted text and rendered as plain text only.
  */
+// What was off, and why. "Website recording" reasons leave the Windows app running; the others stop everything.
+const GAP_WORDS = {
+  stopped: ["Website recording", () => "stopped with an emailed code"],
+  extension_silent: ["Website recording", (browser) => `the extension was not responding in ${browser}`],
+  paused: ["Tracking", () => "paused from the tray icon"],
+  app_quit: ["Tracking", () => "the app was quit from the tray icon"],
+  app_stopped: ["Tracking", () => "the app stopped unexpectedly"],
+};
+const BROWSER_NAMES = { chrome: "Chrome", edge: "Edge" };
+
+/** "Tracking was off from X to Y", newest first. Nothing is shown when there was no gap. */
+export function TrackingGapsSection({ gaps }) {
+  const headingId = useId();
+  if (!gaps || gaps.length === 0) return null;
+  return (
+    <section className="card activity-card" aria-labelledby={headingId}>
+      <h2 id={headingId}>Times tracking was off</h2>
+      <ul className="gap-list">
+        {[...gaps].reverse().map((gap) => {
+          const [what, why] = GAP_WORDS[gap.reason];
+          return (
+            <li key={`${gap.start}-${gap.reason}-${gap.browser}`}>
+              <strong>
+                {what} was off from {formatMoment(gap.start)} {gap.end === null ? "until now" : `to ${formatMoment(gap.end)}`}
+              </strong>
+              <span className="subtle"> · {why(BROWSER_NAMES[gap.browser] ?? "the browser")}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function ActivitySection({ activity }) {
   const [open, setOpen] = useState(false);
   const headingId = useId();

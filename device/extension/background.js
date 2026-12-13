@@ -2,14 +2,15 @@
 //
 // It records nothing unless the Windows agent says (GET /status) that the user consented AND tracking is on, and website
 // recording has not been stopped with an emailed code (tracking-lock.js).
-// No content scripts, no page content is read, no alarms. The network is /status and /events on this PC, plus the server's
-// sign-in and code routes (backend-client.js), which carry nothing about websites. Saved: only the lock's own state.
+// No content scripts, no page content is read. The network is /status, /events and /extension-state on this PC, plus the
+// server's sign-in and code routes (backend-client.js), which carry nothing about websites. Saved: only the lock's own state.
+// One alarm every 30 seconds sends the heartbeat.
 // (Two timers only: a 3 second one-shot inside TabLogger that releases a period that ended because the browser lost focus, and the
 // 20 second keep-alive in keep-alive.js, which runs only while a period is open and stops by itself otherwise.)
 // A finished period is sent to the agent at once. A period that is still OPEN lives in memory only: Chrome may stop an
 // idle service worker (about 30 seconds without browser events), and then that open period is gone (see README).
 
-import { createStatusClient, createEventSender } from "./agent-status.js";
+import { createStatusClient, createEventSender, sendHeartbeat, browserName } from "./agent-status.js";
 import { TabLogger } from "./tab-logger.js";
 import { createKeepAlive } from "./keep-alive.js";
 import { createKeyDiagnostics } from "./key-diag.js";
@@ -22,7 +23,7 @@ const lock = createTrackingLock({
   client: createBackendClient(),
   // Stopped with a code: the page in front ends now and is kept, because it was recorded before the stop.
   beforeChange: (next) => (next === "off" ? enqueue(() => logger.stop()) : undefined),
-  onChange: () => refresh(),
+  onChange: () => { refresh(); beat(); },
 });
 // Recording needs both: the agent's yes, and the lock being on.
 const status = {
@@ -38,6 +39,18 @@ const logger = new TabLogger({
   onEventClosed: (event) => sender.send(event),
   diag: (line) => console.info(`[DLA-EVENT] ${line}`), // console only: platform, activity type and yes/no flags, never content
 });
+
+// The heartbeat. It is sent while paused too (the extension is there), and not at all while there is no consent.
+const HEARTBEAT = "dla-heartbeat";
+async function beat() {
+  try {
+    if ((await agent.get()).noConsent) return;
+    await sendHeartbeat({ stopped: !(await lock.isOn()), browser: browserName(globalThis.navigator?.userAgent) });
+  } catch { /* the next beat tries again */ }
+}
+chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === HEARTBEAT) beat(); });
+// Created only if missing: creating it again on every restart of the worker would keep pushing the next beat away.
+chrome.alarms.get(HEARTBEAT).then((alarm) => alarm ?? chrome.alarms.create(HEARTBEAT, { periodInMinutes: 0.5 })).catch(() => {});
 
 // TEMP-DIAG: prints the SHAPE (digits or mixed, length, 4-character fingerprint) of an Instagram Reel code when it changes. Console only.
 const keyDiag = createKeyDiagnostics((line) => console.info(line));
@@ -95,7 +108,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 });
 chrome.windows.onFocusChanged.addListener((windowId) => refresh(windowId, true));
 // Installed or started: the saved on/off value is kept as it is (the first time, it is written as ON).
-const begin = () => { lock.ensureSaved().catch(() => {}); refresh(); };
+const begin = () => { lock.ensureSaved().then(beat, () => {}); refresh(); };
 chrome.runtime.onStartup.addListener(begin);
 chrome.runtime.onInstalled.addListener(begin);
 

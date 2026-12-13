@@ -246,12 +246,30 @@ function parseActivity(raw) {
   return { totalSeconds, periodCount: raw.periodCount, excludedCount, excludedSeconds, categories, periods };
 }
 
-/** `{ links }`, `{ sites }`, `{ activity }`: only what is present and usable. Spread into the parsed answer. */
+// The times tracking was off (contracts/tracking-gap.schema.json). `end` is null while it is still off.
+const GAP_REASONS = new Set(["stopped", "extension_silent", "paused", "app_quit", "app_stopped"]);
+const MAX_GAPS = 100;
+
+function parseGaps(raw) {
+  if (!Array.isArray(raw)) return null;
+  const gaps = [];
+  for (const g of raw.slice(-MAX_GAPS)) {
+    if (!isObject(g) || !GAP_REASONS.has(g.reason)) continue;
+    const start = Date.parse(g.start);
+    const end = g.end === null || g.end === undefined ? null : Date.parse(g.end);
+    if (!Number.isFinite(start) || (end !== null && !(end >= start))) continue;
+    gaps.push({ start, end, reason: g.reason, browser: g.browser === "chrome" || g.browser === "edge" ? g.browser : null });
+  }
+  return gaps.length > 0 ? gaps : null;
+}
+
+/** `{ links }`, `{ sites }`, `{ activity }`, `{ trackingGaps }`: only what is present and usable. Spread into the parsed answer. */
 function parseLists(raw) {
   const links = parseLinks(raw.links);
   const sites = parseSites(raw.sites);
   const activity = parseActivity(raw.activity);
-  return { ...(links ? { links } : {}), ...(sites ? { sites } : {}), ...(activity ? { activity } : {}) };
+  const trackingGaps = parseGaps(raw.trackingGaps);
+  return { ...(links ? { links } : {}), ...(sites ? { sites } : {}), ...(activity ? { activity } : {}), ...(trackingGaps ? { trackingGaps } : {}) };
 }
 
 export function parseToday(raw) {

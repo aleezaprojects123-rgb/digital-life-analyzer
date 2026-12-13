@@ -68,8 +68,14 @@ public sealed class ReportGenerator
     private readonly TimeZoneInfo _zone;
     private readonly Func<DateTimeOffset> _clock;
 
-    public ReportGenerator(SqliteEventStore? store = null, TimeZoneInfo? zone = null, Func<DateTimeOffset>? clock = null)
+    /// <summary>The newest tracking gaps a report holds.</summary>
+    public const int MaxTrackingGaps = 100;
+
+    private readonly Dla.Agent.Gaps.TrackingGapStore? _gaps;
+
+    public ReportGenerator(SqliteEventStore? store = null, TimeZoneInfo? zone = null, Func<DateTimeOffset>? clock = null, Dla.Agent.Gaps.TrackingGapStore? gaps = null)
     {
+        _gaps = gaps;
         _store = store;
         _zone = zone ?? TimeZoneInfo.Local;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -107,7 +113,22 @@ public sealed class ReportGenerator
         // From is one millisecond early so an event of zero length at the very start of the period is still read.
         var events = _store.Read(new EventQuery(From: period.Start.AddMilliseconds(-1), To: period.End));
         var activityPeriods = _store.ReadActivityPeriods(period.Start, period.End);
-        return Build(period, events, Today, activityPeriods);
+        var report = Build(period, events, Today, activityPeriods);
+        return _gaps is null ? report : report with { TrackingGaps = GapsIn(period) };
+    }
+
+    /// <summary>"Tracking was off from X to Y", cut to the period. A gap that is still open keeps End = null while the period has not ended.</summary>
+    private IReadOnlyList<Dla.Agent.Gaps.TrackingGap> GapsIn(ReportPeriod period)
+    {
+        var now = _clock();
+        return _gaps!.Read(period.Start, period.End)
+            .Select(g => g with
+            {
+                Start = g.Start < period.Start ? period.Start : g.Start,
+                End = g.End is { } end ? (end > period.End ? period.End : end) : (now > period.End ? period.End : null),
+            })
+            .TakeLast(MaxTrackingGaps)
+            .ToList();
     }
 
     private static DateOnly LocalDate(DateTimeOffset moment, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, zone).DateTime);

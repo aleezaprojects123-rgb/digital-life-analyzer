@@ -51,7 +51,14 @@ async function load(windows, { recording = true, saved = {}, server } = {}) {
   let lastFocused = Object.keys(windows).map(Number).find((id) => windows[id].focused) ?? Number(Object.keys(windows)[0]);
 
   const stored = structuredClone(saved); // chrome.storage.local
+  const alarms = new Map();
+  const beats = []; // every POST /extension-state
   globalThis.chrome = {
+    alarms: {
+      get: async (name) => alarms.get(name),
+      create: (name, info) => { alarms.set(name, { name, ...info }); },
+      onAlarm: event("alarm"),
+    },
     storage: { local: {
       get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
       set: async (values) => { Object.assign(stored, structuredClone(values)); },
@@ -86,6 +93,10 @@ async function load(windows, { recording = true, saved = {}, server } = {}) {
   const posted = [];
   globalThis.fetch = async (url, init) => {
     if (url.startsWith("http://127.0.0.1:8000/")) return server(url, init); // the lock's server
+    if (url.endsWith("/extension-state")) {
+      beats.push(JSON.parse(init.body));
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
     if (init?.method === "POST") {
       posted.push({ url, headers: init.headers, body: JSON.parse(init.body) });
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
@@ -100,6 +111,8 @@ async function load(windows, { recording = true, saved = {}, server } = {}) {
 
   const api = {
     stored,
+    alarms,
+    beats,
     calls,
     timers,
     setRecording(value) { recording = value; },
@@ -721,4 +734,33 @@ test("only the popup and the sign-in page may ask for stop, start or sign-in", a
   }
   const page = await ask(bg, { op: "view" }, { id: EXT_ID, url: `chrome-extension://${EXT_ID}/signin.html` });
   assert.equal(page.answered.tracking, "on");
+});
+
+// ---- the heartbeat -----------------------------------------------------------------------------------------------------
+
+test("a 30 second alarm sends only 'on' or 'off' and which browser", async () => {
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } });
+  await flush();
+  assert.equal(bg.alarms.get("dla-heartbeat").periodInMinutes, 0.5);
+  const atStart = bg.beats.length; // one already went when the browser started
+  bg.listeners.alarm({ name: "dla-heartbeat" });
+  await flush();
+  assert.equal(bg.beats.length, atStart + 1);
+  assert.deepEqual(bg.beats.at(-1), { state: "on", browser: "chrome" });
+  bg.listeners.alarm({ name: "something-else" });
+  await flush();
+  assert.equal(bg.beats.length, atStart + 1);
+});
+
+test("while stopped the heartbeat says off", async () => {
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } }, { saved: { dlaLock: { tracking: "off" } } });
+  await flush();
+  assert.ok(bg.beats.length > 0);
+  for (const beat of bg.beats) assert.deepEqual(beat, { state: "off", browser: "chrome" });
+});
+
+test("Edge is told apart from Chrome", async () => {
+  const { browserName } = await import("../agent-status.js");
+  assert.equal(browserName("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0"), "edge");
+  assert.equal(browserName("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36"), "chrome");
 });

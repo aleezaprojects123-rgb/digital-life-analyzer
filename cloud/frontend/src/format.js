@@ -90,3 +90,11 @@ export function weekdayShort(dayOfWeek, date) {
 export function countWord(count, singular, plural = `${singular}s`) {
   return `${count} ${count === 1 ? singular : plural}`;
 }
+
+/** A moment on this PC's clock: <d> <Mon>, <hh>:<mm>. */
+export function formatMoment(ms) {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${short(MONTHS[d.getMonth()])}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

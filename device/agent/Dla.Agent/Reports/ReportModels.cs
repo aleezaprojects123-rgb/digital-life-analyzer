@@ -53,7 +53,8 @@ public sealed record ActivityReport(
     IReadOnlyList<WeeklyReportEntry> Weeks,
     IReadOnlyList<PlatformLinks> Links,
     SiteList Sites,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivityBreakdown? Activity = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivityBreakdown? Activity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Dla.Agent.Gaps.TrackingGap>? TrackingGaps = null)
 {
     public PlatformTotal PlatformTotal(string platform) =>
         Platforms.First(p => string.Equals(p.Platform, platform, StringComparison.OrdinalIgnoreCase));

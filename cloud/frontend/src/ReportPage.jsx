@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import {
-  ActivitySection, BarChart, Comparison, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection, StatusBadge,
+  ActivitySection, BarChart, Comparison, EmptyState, ErrorState, LoadingState, PageHead, PlatformCard, SitesSection, StatusBadge, TrackingGapsSection,
 } from "./components.jsx";
 import { fetchReport } from "./dataSource.js";
 import { formatDuration, formatMonthRange, formatWeekRange, localToday, weekdayShort } from "./format.js";
@@ -83,7 +83,9 @@ export default function ReportPage({ kind }) {
 
   const range = <div className="report-date">{words.range(shown.firstDay, shown.lastDay)}</div>;
   const hasActivity = Boolean(shown.activity && (shown.activity.periodCount > 0 || shown.activity.totalSeconds > 0));
-  if (!(shown.totalSeconds > 0) && !hasActivity) return <section>{head}{controls}{range}<EmptyState /></section>;
+  if (!(shown.totalSeconds > 0) && !hasActivity) {
+    return <section>{head}{controls}{range}<EmptyState /><TrackingGapsSection gaps={shown.trackingGaps} /></section>;
+  }
 
   // The comparison is with the other period; it is hidden when that one is missing or empty. While one of the two is still
   // in progress it is a fair one: only the first days of both are compared (see comparePeriods).
@@ -133,6 +135,7 @@ export default function ReportPage({ kind }) {
         <SitesSection sites={shown.sites} links={shown.links} platforms={shown.platforms} />
       ) : null}
       <ActivitySection activity={shown.activity} />
+      <TrackingGapsSection gaps={shown.trackingGaps} />
     </section>
   );
 }

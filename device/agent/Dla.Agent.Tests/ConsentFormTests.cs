@@ -100,9 +100,37 @@ public class ConsentTextTests
     private static readonly string Body = ConsentText.Body;
 
     [Fact]
-    public void The_version_is_a_constant_and_is_3_after_screen_capture_was_turned_on()
+    public void The_version_is_a_constant_and_is_4_after_the_emailed_code_lock_was_added()
     {
-        Assert.Equal(3, ConsentText.Version);
+        Assert.Equal(4, ConsentText.Version);
+    }
+
+    [Fact]
+    public void The_text_says_stopping_website_recording_needs_an_emailed_code_and_stopping_everything_does_not()
+    {
+        Assert.Contains("the browser extension records websites by itself", Body);
+        Assert.Contains("each need a 6-digit code emailed to your account", Body);
+        Assert.Contains("Signing out needs a code too.", Body);
+        Assert.Contains("This switches website recording only. Screenshots continue until you pause or quit from the tray icon.", Body);
+        Assert.Contains("You never need a code to stop everything", Body);
+    }
+
+    [Fact]
+    public void The_text_says_what_the_account_sends_and_what_the_server_keeps()
+    {
+        Assert.Contains("Your email address and password are sent to the Digital Life Analyzer server", Body);
+        Assert.Contains("The server keeps your email address, a scrambled (hashed) form of your password", Body);
+        Assert.Contains("whether website recording is on or stopped there and when that last changed", Body);
+        Assert.Contains("never your password", Body);
+        Assert.DoesNotContain("Nothing is sent anywhere unless", Body);       // no longer true once you sign in
+    }
+
+    [Fact]
+    public void The_text_says_the_times_tracking_was_off_are_recorded_and_how()
+    {
+        Assert.Contains("records when tracking was off, from when to when, and why", Body);
+        Assert.Contains("checks whether Chrome or Edge has a window open", Body);
+        Assert.Contains("never sent anywhere, and are deleted after 30 days.", Body);
     }
 
     [Fact]

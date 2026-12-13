@@ -16,7 +16,9 @@ public static class ConsentText
     // the text then promised LESS than before.
     // 3: screen capture is on: the window in front is screenshotted and read with OCR, and the category and program name are stored.
     //    It captures MORE than before, so everyone who accepted version 2 is asked again and nothing runs until they accept.
-    public const int Version = 3;
+    // 4: website recording is stopped and started with an emailed code (which needs an account on the server, so the email address
+    //    and password now leave this PC), and the times tracking was off are recorded. More is recorded and sent: asked again.
+    public const int Version = 4;
 
     public const string WindowTitle = "Digital Life Analyzer: privacy and consent";
 
@@ -45,9 +47,23 @@ WEBSITES
   • These website records never include private (incognito) windows.
   • While something is playing in Chrome or Edge, the title, artist and album that Windows media controls show may be saved with the matching website visit.
 
+STOPPING AND STARTING WEBSITE RECORDING NEEDS AN EMAILED CODE
+  • After you accept, the browser extension records websites by itself. Stopping it, and starting it again, each need a 6-digit code emailed to your account. You sign in to your account in the extension to get the code. Signing out needs a code too.
+  • This switches website recording only. Screenshots continue until you pause or quit from the tray icon.
+  • You never need a code to stop everything: pause or quit from the tray icon, or remove or disable the extension.
+
+YOUR ACCOUNT (only if you sign in to the extension)
+  • Your email address and password are sent to the Digital Life Analyzer server to sign you in.
+  • The server keeps your email address, a scrambled (hashed) form of your password, a random number for this installation of the extension, whether website recording is on or stopped there and when that last changed, and your codes in scrambled form. No website, title, screenshot or activity goes with any of this.
+  • The extension keeps your email address and a sign-in key on this PC, never your password.
+
+TIMES TRACKING WAS OFF
+  • The app records when tracking was off, from when to when, and why: stopped with a code, paused or quit from the tray, the app ending unexpectedly, or the extension not answering. To notice the last one, it checks whether Chrome or Edge has a window open.
+  • These records are shown in your reports. They stay on this PC, are never sent anywhere, and are deleted after 30 days.
+
 WHERE YOUR DATA STAYS
   • Your records stay on this PC. The database deletes them automatically after 30 days.
-  • Nothing is sent anywhere unless you turn on sync (not available yet). Even then, only encrypted daily summaries leave this PC, never your individual records, web addresses, window titles, screenshots or the text read from them.
+  • Your activity records are not sent anywhere unless you turn on sync (not available yet). Even then, only encrypted daily summaries leave this PC, never your individual records, web addresses, window titles, screenshots or the text read from them.
   • Honest limit: summaries are encrypted while they travel and while they are stored on the server, but this is not end-to-end encryption. The server can read the summaries.
 
 WHAT IT NEVER DOES
@@ -56,7 +72,7 @@ WHAT IT NEVER DOES
 
 YOUR CONTROL
   • After you accept, Digital Life Analyzer can start by itself when you sign in to Windows and runs in the tray (the notification area). Quit stops it until your next sign-in. You can turn this off in Windows Settings > Apps > Startup. If you do not accept, or this consent is no longer on record, it does not start with Windows and nothing is recorded.
-  • Tracking is optional. You can pause or stop it from the tray icon. Pausing stops the screenshots at once. Tracking is on again the next time the app starts.
-  • There is no delete button yet. To delete your records, quit the app and delete the folder %LocalAppData%\DigitalLifeAnalyzer. A second copy of your website records may be in the file agent\data\events.jsonl, which is not cleared automatically; delete it too.
+  • Tracking is optional. You can pause or stop it from the tray icon without a code. Pausing stops the screenshots at once. Tracking is on again the next time the app starts.
+  • There is no delete button yet. To delete your records, quit the app and delete the folder %LocalAppData%\DigitalLifeAnalyzer. A second copy of your website records may be in the file agent\data\events.jsonl, which is not cleared automatically; delete it too. This does not delete anything on the server.
   • If you decline or close this window, nothing is recorded and nothing is saved.";
 }

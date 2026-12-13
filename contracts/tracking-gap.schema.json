@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dla:contracts:tracking-gap.schema.json",
+  "title": "DLA tracking gap (Contract 5)",
+  "description": "PENDING APPROVAL by both Aleeza and Fatima. One stretch of time in which tracking was off, as the Windows agent puts it in the trackingGaps list of its report answers. It holds no activity: no website, title, program or screen content. Kept 30 days on the PC, never synced.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["start", "end", "reason", "browser"],
+  "properties": {
+    "start": { "type": "string", "format": "date-time", "description": "When tracking went off, cut to the start of the report's period." },
+    "end": { "type": ["string", "null"], "format": "date-time", "description": "When it came back, cut to the end of the report's period. null while it is still off." },
+    "reason": {
+      "enum": ["stopped", "extension_silent", "paused", "app_quit", "app_stopped"],
+      "description": "stopped: website recording was stopped with an emailed code. extension_silent: the browser had a window open but its extension did not answer for over two minutes. paused: paused from the tray. app_quit: Quit from the tray. app_stopped: the agent ended without a normal exit and the PC was not restarted."
+    },
+    "browser": { "enum": ["chrome", "edge", null], "description": "Which browser, for stopped and extension_silent. null otherwise." }
+  }
+}
