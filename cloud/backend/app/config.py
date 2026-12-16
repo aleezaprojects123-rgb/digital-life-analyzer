@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     # How long a login stays valid (minutes). 480 = 8 hours.
     access_token_minutes: int = 480
     encryption_key: str = ""
+    # Signs the receipts the Windows agent checks (app/receipts.py). Without it no Start/Stop code can be asked for.
+    tracking_signing_key: str = ""
     # The dashboard's address, used to build the link in a password reset email.
     app_base_url: str = ""
     # How long a password reset link works (minutes).

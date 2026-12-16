@@ -1,6 +1,8 @@
 import base64
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -70,7 +72,18 @@ def app_db(test_db_url):
 TEST_ENCRYPTION_KEY = base64.urlsafe_b64encode(bytes(range(32))).decode()
 
 
-def build_client(engine, jwt_secret: str, encryption_key: str = TEST_ENCRYPTION_KEY) -> TestClient:
+# A throwaway signing key, made anew for every test run. Never used anywhere else.
+TEST_SIGNING_PRIVATE_KEY = ec.generate_private_key(ec.SECP256R1())
+TEST_SIGNING_KEY = base64.b64encode(
+    TEST_SIGNING_PRIVATE_KEY.private_bytes(
+        serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+).decode()
+
+
+def build_client(
+    engine, jwt_secret: str, encryption_key: str = TEST_ENCRYPTION_KEY, signing_key: str = TEST_SIGNING_KEY
+) -> TestClient:
     """The real app, talking to the test database, with the given login secret and encryption key."""
     app = create_app()
     make_session = sessionmaker(bind=engine, expire_on_commit=False)
@@ -81,7 +94,7 @@ def build_client(engine, jwt_secret: str, encryption_key: str = TEST_ENCRYPTION_
 
     app.dependency_overrides[get_session] = test_session
     app.dependency_overrides[get_settings] = lambda: Settings(
-        _env_file=None, jwt_secret=jwt_secret, encryption_key=encryption_key,
+        _env_file=None, jwt_secret=jwt_secret, encryption_key=encryption_key, tracking_signing_key=signing_key,
         smtp_host="", smtp_from="",  # never a real mail server in a test, whatever is set on this PC
     )
     return TestClient(app)

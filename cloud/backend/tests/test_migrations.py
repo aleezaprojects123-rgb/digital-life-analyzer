@@ -46,6 +46,7 @@ def test_upgrade_creates_the_tables(migrated_db):
         "password_reset_tokens",
         "tracking_devices",
         "tracking_codes",
+        "tracking_switches",
         "alembic_version",
     }
 
@@ -68,7 +69,9 @@ def test_password_reset_tokens_columns_hold_no_plain_token(migrated_db):
 def test_tracking_tables_hold_no_plain_code_and_no_activity(migrated_db):
     devices = {c["name"] for c in inspect(migrated_db).get_columns("tracking_devices")}
     codes = {c["name"] for c in inspect(migrated_db).get_columns("tracking_codes")}
-    assert devices == {"id", "user_id", "install_id", "token_hash", "token_version", "state", "state_changed_at", "created_at"}
+    assert devices == {"id", "user_id", "install_id", "token_hash", "token_version", "created_at"}
+    switches = {c["name"] for c in inspect(migrated_db).get_columns("tracking_switches")}
+    assert switches == {"user_id", "state", "changed_at"}
     assert codes == {"id", "device_id", "action", "code_hash", "created_at", "expires_at", "attempts", "used_at"}
 
 
@@ -189,6 +192,25 @@ def test_downgrade_one_step_keeps_accounts_and_removes_the_reset_tables(migrated
     assert "token_version" not in {c["name"] for c in inspect(migrated_db).get_columns("users")}
     with migrated_db.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 1
+
+
+def test_the_account_takes_the_newest_installation_state_when_the_switch_moves_to_the_account(empty_db, test_db_url):
+    command.upgrade(alembic_config(test_db_url), "0003")
+    with empty_db.begin() as connection:
+        user = connection.execute(
+            text("INSERT INTO users (email, password_hash) VALUES ('a@example.com', 'x') RETURNING id")
+        ).scalar_one()
+        for install, state, when in (("1", "on", "2026-12-01"), ("2", "off", "2026-12-02")):
+            connection.execute(
+                text(
+                    "INSERT INTO tracking_devices (user_id, install_id, token_version, state, state_changed_at) "
+                    "VALUES (:u, :i, 0, :s, :w)"
+                ),
+                {"u": user, "i": f"00000000-0000-4000-8000-00000000000{install}", "s": state, "w": when},
+            )
+    command.upgrade(alembic_config(test_db_url), "head")
+    with empty_db.connect() as connection:
+        assert connection.execute(text("SELECT state FROM tracking_switches")).scalar_one() == "off"
 
 
 def test_upgrade_can_run_twice(migrated_db, test_db_url):

@@ -1,6 +1,6 @@
 // Asks the Windows agent: "may I record right now?" (GET /status on 127.0.0.1),
-// sends finished browser activity events (POST /events), and every 30 seconds says "I am here, recording is on/stopped"
-// (POST /extension-state), so the agent can record when tracking was off.
+// sends finished browser activity events (POST /events), and every 30 seconds says "I am here" with the server's signed
+// on/off receipt (POST /extension-state), so the agent can stop or start capture and record when tracking was off.
 //
 // Apart from the lock's sign-in and codes (backend-client.js), these are the ONLY network requests the extension makes.
 // Anything other than a clear "consented: true AND trackingEnabled: true" means NO recording.
@@ -66,6 +66,8 @@ export function createStatusClient({
       cached = { at: now(), value };
       return value;
     },
+    /** Forget the cached answer, so the next get() asks again (tracking was just stopped or started). */
+    reset() { cached = null; },
   };
 }
 
@@ -74,8 +76,8 @@ export function browserName(userAgent) {
   return /\bEdg\//.test(userAgent ?? "") ? "edge" : "chrome";
 }
 
-/** "I am here." Two words and nothing else. A failure is ignored: the next beat is 30 seconds away. */
-export async function sendHeartbeat({ stopped, browser }, {
+/** "I am here", and the signed state if there is one. A failure is ignored: the next beat is 30 seconds away. */
+export async function sendHeartbeat({ browser, receipt }, {
   fetchFn = (...a) => fetch(...a),
   url = STATE_URL,
   extensionId = globalThis.chrome?.runtime?.id,
@@ -89,7 +91,7 @@ export async function sendHeartbeat({ stopped, browser }, {
         "Content-Type": "application/json",
         ...(extensionId ? { [ID_HEADER]: extensionId } : {}),
       },
-      body: JSON.stringify({ state: stopped ? "off" : "on", browser }),
+      body: JSON.stringify(receipt ? { browser, receipt } : { browser }),
       redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

@@ -57,9 +57,16 @@ class TrackingSignInIn(BaseModel):
     install_id: uuid.UUID
 
 
+class ReceiptOut(BaseModel):
+    payload: str
+    signature: str
+
+
 class TrackingStateOut(BaseModel):
     state: Literal["on", "off"]
     changed_at: dt.datetime
+    # Proof for the Windows agent (app/receipts.py). None while the server has no signing key.
+    receipt: ReceiptOut | None = None
 
 
 class TrackingSignInOut(TrackingStateOut):

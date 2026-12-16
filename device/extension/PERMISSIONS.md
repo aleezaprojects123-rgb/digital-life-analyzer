@@ -16,7 +16,7 @@ Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension 
 
 ## `storage`
 
-**Used for:** the Start/Stop lock's own state only: on or off and when it changed, a random id for this installation, the account's email address, a sign-in token that opens only the lock's routes, and whether a code is being waited for. Never a password, a code, a website or a title.
+**Used for:** the Start/Stop lock's own state only: on or off and when it changed, a random id for this installation, the account's email address, a sign-in token that opens only the lock's routes, the server's signed on/off receipt, and whether a code is being waited for. Never a password, a code, a website or a title.
 
 ## `alarms`
 
@@ -24,11 +24,11 @@ Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension 
 
 ## Host permission: `http://127.0.0.1:8000/*`
 
-**Used for:** signing in and asking for and checking the emailed Start/Stop codes. Sends the email address and password (sign-in only), the installation id and the code. No website or activity data. This is a development address: a store build needs the real HTTPS server address here and in `backend-client.js`.
+**Used for:** signing in, asking for and checking the emailed Start/Stop codes, and every 30 seconds asking whether the account's switch is on or off. Sends the email address and password (sign-in only), the installation id and the code. No website or activity data. This is a development address: a store build needs the real HTTPS server address here and in `backend-client.js`.
 
 ## Host permission: `http://127.0.0.1:49721/*`
 
-**Used for:** one read-only request, `GET /status`, to the companion Windows app running on the same PC, to learn whether the user has consented and whether tracking is on, `POST /events` to hand it finished activity events, and `POST /extension-state` ("recording is on or off, in this browser").
+**Used for:** one read-only request, `GET /status`, to the companion Windows app running on the same PC, to learn whether the user has consented and whether tracking is on, `POST /events` to hand it finished activity events, and `POST /extension-state` (which browser this is, and the server's signed on/off receipt).
 
 **How it is limited:** the address is the user's own computer (loopback), so no data goes to any other server. The status request carries nothing about the user (only the extension's own ID in a header, so the app knows which extension is asking), and the answer is three fields: `consented`, `trackingEnabled`, `consentVersion`. The only other requests are the sign-in and code requests above.
 

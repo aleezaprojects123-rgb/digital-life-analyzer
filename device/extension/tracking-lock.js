@@ -1,12 +1,16 @@
-// The Start/Stop lock for WEBSITE recording. Pure logic, no browser calls, so it can be tested in Node.
+// The Start/Stop lock for tracking: website recording here and screen capture in the Windows app. Pure logic, no browser
+// calls, so it can be tested in Node.
 //
-// Website recording is ON from the moment the extension is installed (it still records nothing until the Windows app says
-// the user consented). Turning it OFF, turning it ON again, and signing out each need a code emailed to the signed-in
-// account and checked by the server. The saved value changes ONLY after the server accepts such a code: never because of
-// a restart, an error, being offline, or signing in.
+// Tracking is ON from the moment the extension is installed (nothing is recorded until the Windows app says the user
+// consented). Turning it OFF, turning it ON again, and signing out each need a code emailed to the signed-in account and
+// checked by the server. There is ONE switch per account on the server, so this installation also follows a change made
+// with a code from another browser. The saved value changes ONLY to what the server says after such a code: never because
+// of a restart, an error or being offline.
+//
+// The server signs each state (a "receipt"). This file only keeps it and hands it on to the Windows app, which checks it.
 //
 // What is saved: on/off, when it changed, a random id for this installation, the account's email address, a token that
-// opens only the lock's routes, and whether a code is being waited for. Never the password and never a code.
+// opens only the lock's routes, the last receipt, and whether a code is being waited for. Never the password and never a code.
 
 export const LOCK_KEY = "dlaLock";
 export const ACTIONS = Object.freeze(["stop", "start", "sign_out"]);
@@ -16,6 +20,12 @@ export const OFFLINE_CODE = "The server cannot be reached, so no code can be che
 export const OFFLINE_SIGN_IN = "The server cannot be reached. Check your connection and try again.";
 export const SIGN_IN_AGAIN = "Please sign in again.";
 const SERVER_TROUBLE = "Something went wrong on the server. Nothing has changed.";
+
+/** The signed proof in a server answer, or null. */
+function receiptIn(data) {
+  const r = data?.receipt;
+  return typeof r?.payload === "string" && typeof r?.signature === "string" ? { payload: r.payload, signature: r.signature } : null;
+}
 
 function waitText(seconds) {
   const s = Math.max(1, Math.ceil(Number(seconds) || 60));
@@ -39,6 +49,7 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
       email: saved.email ?? null,
       token: saved.token ?? null,
       pending: saved.pending ?? null,
+      receipt: saved.receipt ?? null,
     };
   }
   const save = (state) => storage.set({ [LOCK_KEY]: state });
@@ -50,6 +61,11 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
     queue = run.catch(() => {});
     return run;
   };
+
+  /** The newest signed state from the server, or null. */
+  async function receipt() {
+    try { return (await load()).receipt; } catch { return null; }
+  }
 
   /** True when website recording may run. If the saved value can not be read, nothing is recorded. */
   async function isOn() {
@@ -68,36 +84,53 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
     };
   }
 
-  /** The one place where on/off, or the signed-in account, changes: after the server accepted a code. */
-  async function apply(state, action) {
-    state.pending = null;
-    if (action === "sign_out") {
-      state.email = null;
-      state.token = null;
-      await save(state); // on/off stays as it was
-      return;
-    }
-    const next = TARGET[action];
+  /** The one place where on/off changes: to what the server said after a code. Saves. */
+  async function follow(state, next, changedAt, proof) {
     const changed = state.tracking !== next;
     if (changed) await beforeChange?.(next);
     state.tracking = next;
-    state.changedAt = now();
+    if (changed) state.changedAt = changedAt;
+    if (proof) state.receipt = proof;
     await save(state);
     if (changed) await onChange?.(next);
   }
 
-  /** The server may have accepted a code whose answer never arrived. Ask it, and follow only that accepted code. */
-  async function reconcile(state) {
-    const p = state.pending;
-    if (!p?.uncertain || !state.token) return;
+  /** Follows the account's switch as a server answer describes it. */
+  async function adopt(state, data) {
+    if (data?.state !== "on" && data?.state !== "off") return;
+    await follow(state, data.state, Date.parse(data.changed_at) || now(), receiptIn(data));
+  }
+
+  async function signedOut(state) {
+    state.pending = null;
+    state.email = null;
+    state.token = null;
+    await save(state); // on/off stays as it was
+  }
+
+  /**
+   * Asks the server for the account's switch: another browser may have changed it, or it accepted a code whose answer
+   * never arrived here. Offline or any error changes nothing.
+   */
+  async function refreshFromServer(state) {
+    if (!state.token) return;
     const answer = await client.getState(state.token);
-    if (p.action === "sign_out") {
-      if (answer.status === 401) await apply(state, p.action);
-      return;
+    const p = state.pending;
+    if (answer.status === 401 && p?.action === "sign_out" && p.uncertain) return signedOut(state);
+    if (!answer.ok) return;
+    if (p?.uncertain && answer.data?.state === TARGET[p.action] && Date.parse(answer.data.changed_at) >= Date.parse(p.serverRequestedAt)) {
+      state.pending = null;
     }
-    if (answer.ok && answer.data?.state === TARGET[p.action] && Date.parse(answer.data.changed_at) >= Date.parse(p.serverRequestedAt)) {
-      await apply(state, p.action);
-    }
+    await adopt(state, answer.data);
+    await save(state);
+  }
+
+  function sync() {
+    return serial(async () => {
+      const state = await load();
+      await refreshFromServer(state);
+      return toView(state);
+    });
   }
 
   function ensureSaved() {
@@ -111,7 +144,7 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
   function view() {
     return serial(async () => {
       const state = await load();
-      await reconcile(state);
+      await refreshFromServer(state);
       if (state.pending && now() > state.pending.expiresAt) {
         state.pending = null;
         await save(state);
@@ -136,7 +169,8 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
       state.email = answer.data.email;
       state.token = answer.data.device_token;
       state.pending = null;
-      await save(state); // signing in never turns recording on or off
+      await save(state);
+      await adopt(state, answer.data); // the account's switch, as the last accepted code left it
       return toView(state);
     });
   }
@@ -199,7 +233,9 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
         return toView(state, { error: `That code is not right.${Number.isInteger(left) ? ` ${left} ${left === 1 ? "try" : "tries"} left.` : ""}` });
       }
       if (!answer.ok || (action !== "sign_out" && answer.data?.state !== TARGET[action])) return toView(state, { error: SERVER_TROUBLE });
-      await apply(state, action);
+      state.pending = null;
+      if (action === "sign_out") await signedOut(state);
+      else await follow(state, TARGET[action], now(), receiptIn(answer.data));
       return toView(state);
     });
   }
@@ -225,5 +261,5 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
     }
   }
 
-  return { isOn, ensureSaved, view, signIn, requestCode, verify, cancel, handle };
+  return { isOn, receipt, sync, ensureSaved, view, signIn, requestCode, verify, cancel, handle };
 }

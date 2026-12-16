@@ -7,7 +7,7 @@ const result = document.getElementById("result");
 function show(view) {
   if (view?.signedIn) {
     form.hidden = true;
-    result.textContent = `Signed in as ${view.email}. Use the extension's button to stop or start website recording.`;
+    result.textContent = `Signed in as ${view.email}. Use the extension's button to stop or start tracking.`;
     return;
   }
   form.hidden = false;

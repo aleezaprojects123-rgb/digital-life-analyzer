@@ -1,7 +1,7 @@
 // The service worker. It connects the browser's tab events to the TabLogger.
 //
-// It records nothing unless the Windows agent says (GET /status) that the user consented AND tracking is on, and website
-// recording has not been stopped with an emailed code (tracking-lock.js).
+// It records nothing unless the Windows agent says (GET /status) that the user consented AND tracking is on, and tracking
+// has not been stopped with an emailed code (tracking-lock.js).
 // No content scripts, no page content is read. The network is /status, /events and /extension-state on this PC, plus the
 // server's sign-in and code routes (backend-client.js), which carry nothing about websites. Saved: only the lock's own state.
 // One alarm every 30 seconds sends the heartbeat.
@@ -23,7 +23,13 @@ const lock = createTrackingLock({
   client: createBackendClient(),
   // Stopped with a code: the page in front ends now and is kept, because it was recorded before the stop.
   beforeChange: (next) => (next === "off" ? enqueue(() => logger.stop()) : undefined),
-  onChange: () => { refresh(); beat(); },
+  // Not awaited: this runs inside the lock's own queue. The page is sent first, then the agent gets the new receipt,
+  // then the page in front is looked at again with a fresh answer from the agent.
+  onChange: () => {
+    refresh();
+    enqueue(async () => { await send(); agent.reset(); });
+    refresh();
+  },
 });
 // Recording needs both: the agent's yes, and the lock being on.
 const status = {
@@ -40,13 +46,21 @@ const logger = new TabLogger({
   diag: (line) => console.info(`[DLA-EVENT] ${line}`), // console only: platform, activity type and yes/no flags, never content
 });
 
-// The heartbeat. It is sent while paused too (the extension is there), and not at all while there is no consent.
+// The heartbeat. It is sent while stopped too (the extension is there), and not at all while there is no consent.
+// Every 30 seconds it first asks the server for the account's switch, so a change made in another browser is followed.
 const HEARTBEAT = "dla-heartbeat";
+async function send() {
+  try {
+    if ((await agent.get()).noConsent) return;
+    await sendHeartbeat({ browser: browserName(globalThis.navigator?.userAgent), receipt: await lock.receipt() });
+  } catch { /* the next beat tries again */ }
+}
 async function beat() {
   try {
     if ((await agent.get()).noConsent) return;
-    await sendHeartbeat({ stopped: !(await lock.isOn()), browser: browserName(globalThis.navigator?.userAgent) });
+    await lock.sync();
   } catch { /* the next beat tries again */ }
+  await send();
 }
 chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === HEARTBEAT) beat(); });
 // Created only if missing: creating it again on every restart of the worker would keep pushing the next beat away.

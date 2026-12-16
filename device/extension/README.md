@@ -2,7 +2,7 @@
 
 ## Start/Stop lock and heartbeat (13 Dec 2026)
 
-Website recording is on from installation (and still records nothing until the Windows app reports consent). **Stop** and **Start** in the popup each need a 6-digit code emailed to the account you sign in to (extension options page). Signing out needs a code too. If the server cannot be reached, nothing changes. Every 30 seconds the extension tells the agent it is there and whether recording is on (`POST /extension-state`), so the dashboard can show "tracking was off from X to Y".
+Tracking is on from installation (and records nothing until the Windows app reports consent). **Stop** and **Start** in the popup switch website recording and the Windows app's screenshots, and each needs a 6-digit code emailed to the account you sign in to (extension options page). Signing out needs a code too. If the server cannot be reached, tracking cannot be stopped or started. There is one switch per account, so every browser signed in to it follows. Every 30 seconds the extension asks the server for the switch and hands its signed receipt to the agent (`POST /extension-state`), which checks the signature.
 
 To try it you need the backend running on `http://127.0.0.1:8000` with `alembic upgrade head` applied, SMTP settings in its `.env` (see `cloud/backend/README.md`) and an account (`http://127.0.0.1:8000/docs`).
 

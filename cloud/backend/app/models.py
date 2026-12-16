@@ -68,14 +68,12 @@ class PasswordResetToken(Base):
 
 
 class TrackingDevice(Base):
-    """One installation of the browser extension that signed in to an account. It holds no activity data: only whether
-    website recording is on or off there, and when that last changed."""
+    """One installation of the browser extension that signed in to an account. It holds no activity data."""
 
     __tablename__ = "tracking_devices"
     __table_args__ = (
         UniqueConstraint("user_id", "install_id"),
         UniqueConstraint("token_hash"),
-        CheckConstraint("state IN ('on', 'off')", name="state_known"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"))
@@ -86,9 +84,18 @@ class TrackingDevice(Base):
     token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # The user's token_version at sign-in: a password reset raises it, which ends this sign-in too.
     token_version: Mapped[int] = mapped_column(Integer)
-    state: Mapped[str] = mapped_column(String(3), server_default="on")
-    state_changed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrackingSwitch(Base):
+    """An account's one Start/Stop switch: website recording and screen capture, on every installation."""
+
+    __tablename__ = "tracking_switches"
+    __table_args__ = (CheckConstraint("state IN ('on', 'off')", name="state_known"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    state: Mapped[str] = mapped_column(String(3), server_default="on")
+    changed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class TrackingCode(Base):

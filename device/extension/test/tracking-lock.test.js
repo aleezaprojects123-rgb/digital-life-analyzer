@@ -25,6 +25,12 @@ function fakeServer() {
     clock: Date.parse("2026-12-13T10:00:00Z"),
   };
   const answer = (status, data) => ({ ok: status < 300, status, json: async () => data });
+  // What the real server answers: the account's switch and its signed receipt (the signature here is just text).
+  const current = () => ({
+    state: server.state,
+    changed_at: server.changedAt,
+    receipt: { payload: `dla-switch-v1|account|${server.state}|${Date.parse(server.changedAt)}`, signature: "signed" },
+  });
   server.fetch = async (url, init) => {
     const path = url.slice(API_BASE.length);
     const body = init.body ? JSON.parse(init.body) : null;
@@ -32,10 +38,10 @@ function fakeServer() {
     if (server.offline) throw new TypeError("Failed to fetch");
     if (path === "/sign-in") {
       if (body.email !== EMAIL || body.password !== PASSWORD) return answer(401, { detail: "Incorrect email or password" });
-      return answer(200, { device_token: server.token, email: EMAIL, state: server.state, changed_at: server.changedAt });
+      return answer(200, { device_token: server.token, email: EMAIL, ...current() });
     }
     if (init.headers.Authorization !== `Bearer ${server.token}`) return answer(401, { detail: "Not authenticated" });
-    if (path === "/state") return answer(200, { state: server.state, changed_at: server.changedAt });
+    if (path === "/state") return answer(200, current());
     if (path === "/codes") {
       if (server.status503) return answer(503, { detail: "no email" });
       if (server.next429) return answer(429, { detail: { retry_after: server.next429 } });
@@ -52,7 +58,7 @@ function fakeServer() {
         server.changedAt = new Date(server.clock + 1000).toISOString();
       } else server.token = "revoked";
       if (server.loseAnswer) throw new TypeError("connection reset");
-      return answer(200, { state: server.state, changed_at: server.changedAt });
+      return answer(200, current());
     }
     return answer(404, {});
   };
@@ -100,14 +106,16 @@ test("just installed: website recording is on, without sign-in and without askin
   assert.equal(t.server.calls.length, 0);
 });
 
-test("off stays off after the worker or the browser restarts, and nothing asks the server to decide", async () => {
+test("off stays off after the worker or the browser restarts, also without the server", async () => {
   const first = await stopped();
   const calls = first.server.calls.length;
   const again = setup({ saved: first.stored, server: first.server });
   await again.lock.ensureSaved();
   assert.equal(await again.lock.isOn(), false);
+  assert.equal(first.server.calls.length, calls); // starting up asks the server nothing
+  first.server.offline = true;
   assert.equal((await again.lock.view()).tracking, "off");
-  assert.equal(first.server.calls.length, calls);
+  assert.equal((await again.lock.sync()).tracking, "off");
 });
 
 test("if the saved value can not be read, nothing is recorded", async () => {
@@ -115,14 +123,30 @@ test("if the saved value can not be read, nothing is recorded", async () => {
   assert.equal(await lock.isOn(), false);
 });
 
-test("signing in never turns recording on or off", async () => {
+test("signing in takes the account's switch, as the last accepted code left it", async () => {
   const server = fakeServer();
   server.state = "off";
-  const on = await signedIn({ server });
-  assert.equal(await on.lock.isOn(), true);
-  const off = setup({ saved: { [LOCK_KEY]: { tracking: "off" } } });
-  await off.lock.signIn(EMAIL, PASSWORD);
-  assert.equal(await off.lock.isOn(), false);
+  const t = await signedIn({ server });
+  assert.equal(await t.lock.isOn(), false);
+  assert.deepEqual(t.changes, ["before off", "after off"]);
+  assert.equal((await t.lock.receipt()).payload.split("|")[2], "off");
+});
+
+test("a change made with a code in another browser is followed, with its receipt", async () => {
+  const t = await signedIn();
+  t.server.state = "off";
+  t.server.changedAt = "2026-12-13T11:00:00Z";
+  assert.equal((await t.lock.sync()).tracking, "off");
+  assert.equal(await t.lock.isOn(), false);
+  assert.equal(t.stored[LOCK_KEY].changedAt, Date.parse("2026-12-13T11:00:00Z"));
+  assert.equal((await t.lock.receipt()).payload, `dla-switch-v1|account|off|${Date.parse("2026-12-13T11:00:00Z")}`);
+});
+
+test("without signing in the server is not asked for the switch", async () => {
+  const t = setup();
+  await t.lock.sync();
+  assert.equal(t.server.calls.length, 0);
+  assert.equal(await t.lock.receipt(), null);
 });
 
 test("the password is never saved, and only the address and a token are kept", async () => {
@@ -255,15 +279,17 @@ test("if the server accepted the code but the answer was lost, the accepted chan
   assert.equal(view.pending, null);
 });
 
-test("an older 'off' on the server is not taken for an accepted code", async () => {
+test("a code that never arrived is still waiting, even while the switch follows the server", async () => {
   const t = await signedIn();
   await t.lock.requestCode("stop");
   t.server.offline = true;
   await t.lock.verify(CODE); // never arrived
   t.server.offline = false;
-  t.server.state = "off"; // left over from before this code was asked for
+  t.server.state = "off"; // switched earlier with another code, not the one being waited for
   t.server.changedAt = "2026-12-13T09:00:00Z";
-  assert.equal((await t.lock.view()).tracking, "on");
+  const view = await t.lock.view();
+  assert.equal(view.tracking, "off");
+  assert.equal(view.pending.action, "stop");
 });
 
 test("a code box that has expired closes", async () => {
@@ -318,13 +344,13 @@ const time = () => "14:00";
 
 test("popup: signed out, signed in, waiting for a code, stopped", () => {
   const out = describeLock({ tracking: "on", signedIn: false, email: null }, time);
-  assert.deepEqual([out.state, out.showSignIn, out.toggle, out.showSignOut], ["Website recording is ON.", true, null, false]);
+  assert.deepEqual([out.state, out.showSignIn, out.toggle, out.showSignOut], ["Tracking is ON.", true, null, false]);
   const on = describeLock({ tracking: "on", signedIn: true, email: EMAIL, pending: null }, time);
   assert.deepEqual(on.toggle, { action: "stop", label: "Stop" });
   const waiting = describeLock({ tracking: "on", signedIn: true, email: EMAIL, pending: { action: "stop" } }, time);
   assert.equal(waiting.toggle, null);
-  assert.match(waiting.code.help, /stop website recording.*ali@example\.com/);
+  assert.match(waiting.code.help, /stop tracking.*ali@example\.com/);
   const off = describeLock({ tracking: "off", changedAt: 1, signedIn: true, email: EMAIL, pending: null }, time);
-  assert.equal(off.state, "Website recording is OFF since 14:00.");
+  assert.equal(off.state, "Tracking is OFF since 14:00.");
   assert.deepEqual(off.toggle, { action: "start", label: "Start" });
 });

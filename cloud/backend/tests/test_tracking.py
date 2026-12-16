@@ -1,15 +1,19 @@
 """The browser extension's Start/Stop lock, against the real app and the PostgreSQL test database.
 All emails, passwords and ids here are made up. Codes go to a recording mailer, never to a real inbox."""
 
+import base64
 import datetime as dt
 import logging
 import uuid
 
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from sqlalchemy import text
 
 from app.mailer import LogMailer, MailError, get_mailer
-from tests.conftest import TEST_JWT_SECRET, build_client
+from tests.conftest import TEST_JWT_SECRET, TEST_SIGNING_PRIVATE_KEY, build_client
 from tests.test_accounts import API, PASSWORD, bearer, register, rows, token_for
 
 SIGN_IN = f"{API}/tracking/sign-in"
@@ -333,3 +337,60 @@ def test_no_code_or_token_is_ever_logged(client, app_db, mailbox, caplog):
 def test_without_a_login_secret_the_lock_refuses_to_work(app_db):
     client = build_client(app_db, "")
     assert sign_in(client).status_code == 503
+
+
+# ------------------------------------------------------------------ one switch per account, and signed receipts
+
+
+def check_receipt(receipt: dict, state: str) -> int:
+    """Verifies the signature with the test key's public half and returns the changed time in milliseconds."""
+    raw = base64.b64decode(receipt["signature"])
+    assert len(raw) == 64
+    der = encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
+    TEST_SIGNING_PRIVATE_KEY.public_key().verify(der, receipt["payload"].encode(), ec.ECDSA(hashes.SHA256()))
+    prefix, account, said, when = receipt["payload"].split("|")
+    assert prefix == "dla-switch-v1" and said == state
+    uuid.UUID(account)
+    return int(when)
+
+
+def test_the_state_comes_with_a_signed_receipt_that_moves_forward(client, mailbox):
+    headers = device(client)
+    first = check_receipt(client.get(STATE, headers=headers).json()["receipt"], "on")
+    ask(client, headers)
+    second = check_receipt(verify(client, headers, mailbox.code).json()["receipt"], "off")
+    assert second > first
+    assert check_receipt(client.get(STATE, headers=headers).json()["receipt"], "off") == second
+
+
+def test_one_switch_for_every_installation_of_an_account(client, app_db, mailbox):
+    chrome = device(client)
+    edge = bearer(sign_in(client, install=OTHER_INSTALL).json()["device_token"])
+    ask(client, chrome)
+    assert verify(client, chrome, mailbox.code).status_code == 200
+    assert state_of(client, edge) == "off"
+    age_codes(app_db, 61)
+    ask(client, edge, "start")
+    assert verify(client, edge, mailbox.code, "start").status_code == 200
+    assert state_of(client, chrome) == "on"
+
+
+def test_another_account_has_its_own_switch(client, mailbox):
+    ali = device(client)
+    sara = device(client, "sara@example.com", OTHER_INSTALL)
+    ask(client, ali)
+    verify(client, ali, mailbox.code)
+    assert state_of(client, sara) == "on"
+
+
+@pytest.mark.parametrize("signing_key", ["", "not-a-key"])
+def test_without_a_signing_key_tracking_can_not_be_switched(app_db, signing_key):
+    client = build_client(app_db, TEST_JWT_SECRET, signing_key=signing_key)
+    mailer = CodeMailer()
+    client.app.dependency_overrides[get_mailer] = lambda: mailer
+    headers = device(client)
+    assert ask(client, headers).status_code == 503
+    assert verify(client, headers, "123456").status_code == 503
+    assert mailer.sent == []
+    assert client.get(STATE, headers=headers).json()["receipt"] is None
+    assert ask(client, headers, "sign_out").status_code == 202  # leaving the account needs no receipt

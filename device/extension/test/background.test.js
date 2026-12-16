@@ -667,14 +667,17 @@ test("key diagnostic in the real worker: one shape-only line per Reel code chang
 // ---- the Start/Stop lock through the real service worker ----------------------------------------------------------------
 
 /** The server's answers for one stop: sign-in, a code by email, and the code accepted. */
-const lockServer = () => async (url) => {
+const lockServer = () => { let state = "on"; return async (url) => {
+  if (url.endsWith("/verify")) state = "off";
+  const receipt = { payload: `dla-switch-v1|account|${state}|1`, signature: "signed" };
+  if (url.endsWith("/state")) return { ok: true, status: 200, json: async () => ({ state, changed_at: "2026-12-13T10:00:30Z", receipt }) };
   const data = url.endsWith("/sign-in")
     ? { device_token: "device-token", email: "ali@example.com", state: "on", changed_at: "2026-12-13T08:00:00Z" }
     : url.endsWith("/codes")
       ? { requested_at: "2026-12-13T10:00:00Z", expires_at: "2026-12-13T10:10:00Z", resend_after_seconds: 60 }
-      : { state: "off", changed_at: "2026-12-13T10:00:30Z" };
+      : { state: "off", changed_at: "2026-12-13T10:00:30Z", receipt };
   return { ok: true, status: 200, json: async () => data };
-};
+}; };
 
 async function ask(bg, request, sender = { id: EXT_ID, url: POPUP_URL }) {
   let answered;
@@ -746,17 +749,27 @@ test("a 30 second alarm sends only 'on' or 'off' and which browser", async () =>
   bg.listeners.alarm({ name: "dla-heartbeat" });
   await flush();
   assert.equal(bg.beats.length, atStart + 1);
-  assert.deepEqual(bg.beats.at(-1), { state: "on", browser: "chrome" });
+  assert.deepEqual(bg.beats.at(-1), { browser: "chrome" });
   bg.listeners.alarm({ name: "something-else" });
   await flush();
   assert.equal(bg.beats.length, atStart + 1);
 });
 
-test("while stopped the heartbeat says off", async () => {
-  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } }, { saved: { dlaLock: { tracking: "off" } } });
+test("the heartbeat carries the server's signed receipt unchanged", async () => {
+  const receipt = { payload: "dla-switch-v1|account|off|1", signature: "signed" };
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } }, { saved: { dlaLock: { tracking: "off", receipt } } });
   await flush();
   assert.ok(bg.beats.length > 0);
-  for (const beat of bg.beats) assert.deepEqual(beat, { state: "off", browser: "chrome" });
+  for (const beat of bg.beats) assert.deepEqual(beat, { browser: "chrome", receipt });
+});
+
+test("a stop sends the new receipt to the agent at once", async () => {
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } }, { server: lockServer() });
+  await ask(bg, { op: "signIn", email: "ali@example.com", password: "test-password-1" });
+  await ask(bg, { op: "requestCode", action: "stop" });
+  await ask(bg, { op: "verify", code: "042137" });
+  await flush();
+  assert.equal(bg.beats.at(-1).receipt.payload, "dla-switch-v1|account|off|1");
 });
 
 test("Edge is told apart from Chrome", async () => {

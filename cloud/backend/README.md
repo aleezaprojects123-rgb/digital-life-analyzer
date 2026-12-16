@@ -118,7 +118,19 @@ A code works once, for 10 minutes, for one installation and one action. Only a k
 
 Put these in your own `.env` (never in `.env.example`, never in git): `SMTP_HOST`, `SMTP_PORT` (587 for STARTTLS, 465 for TLS), `SMTP_USERNAME`, `SMTP_PASSWORD` (an app password), `SMTP_FROM`. With `SMTP_HOST` and `SMTP_FROM` set, password reset links are really emailed too. Without them the mock mailer is used for reset links, and no Start/Stop code can be sent at all: a code is never printed.
 
-Run `alembic upgrade head` once to add the two new tables.
+Run `alembic upgrade head` to add the lock's tables (migrations 0003 and 0004).
+
+### One switch per account, and the signing key
+
+There is one on/off switch per account (`tracking_switches`); every installation signed in to the account follows it. `/sign-in`, `/state` and `/verify` answer with a `receipt`: `{"payload": "dla-switch-v1|<account id>|on or off|<changed, milliseconds>", "signature": "..."}`, signed with ECDSA P-256. The Windows agent checks it with the public key built into it.
+
+`TRACKING_SIGNING_KEY` in `.env` is the private key: base64 of its PKCS8 DER, on one line. Without it no Stop or Start code is sent (`503`). **A new key needs the matching public key in the agent** (`device/agent/Dla.Agent/Switch/TrackingSwitch.cs`) and a rebuild. To make a pair, printing only the public key:
+
+```
+& $py -c "import base64,pathlib; from cryptography.hazmat.primitives import serialization as s; from cryptography.hazmat.primitives.asymmetric import ec; k=ec.generate_private_key(ec.SECP256R1()); pathlib.Path('.env').open('a').write('\nTRACKING_SIGNING_KEY='+base64.b64encode(k.private_bytes(s.Encoding.DER,s.PrivateFormat.PKCS8,s.NoEncryption())).decode()+'\n'); print(base64.b64encode(k.public_key().public_bytes(s.Encoding.DER,s.PublicFormat.SubjectPublicKeyInfo)).decode())"
+```
+
+Remove any older `TRACKING_SIGNING_KEY` line first.
 
 ## Daily summaries (F8)
 
