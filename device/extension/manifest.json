@@ -12,8 +12,18 @@
     "type": "module"
   },
   "options_ui": { "page": "signin.html", "open_in_tab": true },
+  "icons": {
+    "16": "icons/dla-logo.png",
+    "32": "icons/dla-logo.png",
+    "48": "icons/dla-logo.png",
+    "128": "icons/dla-logo.png"
+  },
   "action": {
     "default_title": "Digital Life Analyzer",
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/dla-logo.png",
+      "32": "icons/dla-logo.png"
+    }
   }
 }

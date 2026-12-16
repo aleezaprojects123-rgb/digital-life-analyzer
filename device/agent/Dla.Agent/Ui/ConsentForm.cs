@@ -29,6 +29,7 @@ public sealed class ConsentForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = true;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 10f);
         ClientSize = new Size(640, 640);

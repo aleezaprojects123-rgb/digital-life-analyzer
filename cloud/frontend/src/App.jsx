@@ -2,6 +2,7 @@ import { useState } from "react";
 import ReportPage from "./ReportPage.jsx";
 import TodayPage from "./TodayPage.jsx";
 import { useTheme } from "./theme.js";
+import logo from "./assets/dla-logo.png";
 
 const TABS = [
   { id: "today", label: "Today" },
@@ -17,7 +18,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden="true">✳</span>
+          <span className="logo" aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
           <span>Digital Life Analyzer</span>
         </div>
         <nav aria-label="Reports">

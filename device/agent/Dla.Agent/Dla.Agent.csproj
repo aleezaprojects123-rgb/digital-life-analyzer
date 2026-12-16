@@ -9,6 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Dla.Agent</AssemblyName>
     <RootNamespace>Dla.Agent</RootNamespace>
+    <ApplicationIcon>dla-logo.ico</ApplicationIcon>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
   </PropertyGroup>
