@@ -6,9 +6,6 @@ namespace Dla.Agent.Tray;
 /// </summary>
 public interface ITray : IDisposable
 {
-    /// <summary>Raised when the user chooses Quit in the tray menu.</summary>
-    event EventHandler? QuitRequested;
-
     /// <summary>Makes the icon visible in the Windows system tray.</summary>
     void Show();
 }

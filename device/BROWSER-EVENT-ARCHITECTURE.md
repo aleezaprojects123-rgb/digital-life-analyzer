@@ -47,7 +47,7 @@ counted last.
 - Swiping back to an earlier item counts again (it was watched again).
 - If an address does not change when content changes (some feeds), nothing in the address shows it, so **the count under-reports
   rather than guessing**. Reliability is more important than aggressive counting.
-- Pausing drops the unfinished period and gives its count back; withdrawing consent forgets the memory.
+- Stopping drops the unfinished period and gives its count back; withdrawing consent forgets the memory.
 - Service worker lifetime: Chrome stops an idle extension service worker after ~30 s, and a video that just plays produces no events, so the open period and this memory would be lost. While a period is open and recording is allowed, `keep-alive.js` makes a cheap `chrome.runtime.getPlatformInfo()` call every 20 s and stops by itself otherwise. Nothing is stored. If Chrome stops the worker anyway (browser restart, crash), the memory is lost and an item returned to later may count once more.
 
 The Instagram home feed (`instagram.com/`) is `activity_type: "social_feed"` with `content_count: 0`: its time is measured, but individual feed

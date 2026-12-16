@@ -4,7 +4,7 @@ namespace Dla.Agent;
 
 /// <summary>
 /// The tray-only lifecycle: a WinForms ApplicationContext has no window, so the program lives in the system tray
-/// until the user chooses Quit. Program runs it with Application.Run only after the user has consented and
+/// until Windows ends the session (the tray offers no Quit). Program runs it with Application.Run only after the user has consented and
 /// AgentHost.TryStart() returned true. Disposing it stops the host, which removes the tray icon.
 /// </summary>
 public sealed class AgentApplicationContext : ApplicationContext
@@ -18,7 +18,6 @@ public sealed class AgentApplicationContext : ApplicationContext
             throw new InvalidOperationException("The agent has not been started. It starts only after the user has consented.");
 
         _host = host;
-        host.Tray.QuitRequested += (_, _) => ExitThread();
     }
 
     protected override void Dispose(bool disposing)

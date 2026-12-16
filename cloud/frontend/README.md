@@ -18,7 +18,7 @@ This creates `node_modules/` (ignored by git). See the OneDrive note in [../READ
 
 1. **Start the app on this PC** (`Dla.Agent`, the tray program) and make sure it is recording:
    - you have accepted the consent window (it is saved, so this is a one-time step),
-   - the tray icon shows tracking **on**. If you chose "pause" in the tray menu, resume it. (A paused agent refuses to give reports.)
+   - the tray icon shows tracking **on** (coloured). If it was stopped, choose **Start** in the extension and enter the emailed code. (A stopped agent refuses to give reports.)
 2. In this folder:
 
    ```
@@ -38,7 +38,7 @@ The agent's port is fixed at **49721** (`AgentLinkConfig.DefaultPort` in `device
 | Agent running, **nothing tracked yet** (a new day, or a new install) | A card **"Nothing tracked yet"** with "Start using Digital Life Analyzer to see your time summaries here." On Weekly and Monthly the date range and the This/Previous switch stay, so you can still look at the other period |
 | Weekly / Monthly | This/Previous switch, a badge (**In progress**, **Completed** or **Upcoming**), the date range, the total, a bar chart (days; week blocks for a month; see "The bar chart and the comparison" below), the platform cards and a comparison such as "+Xh YYm vs the same days last week" (hidden when the other period has no data) |
 | Agent not running, or its port is closed | **"Can't reach the Digital Life Analyzer app on this PC"**, "Please check the tray icon, then try again.", and a **Try again** button |
-| Agent running but it answers **403** | The same heading, with: "The app answered, but it is not sharing reports right now. Check that tracking is switched on, then try again." The agent gives one answer (403) for all of: consent not given, tracking paused, and a missing or out-of-date access token, so the page can not say which |
+| Agent running but it answers **403** | The same heading, with: "The app answered, but it is not sharing reports right now. Check that tracking is switched on, then try again." The agent gives one answer (403) for all of: consent not given, tracking stopped, and a missing or out-of-date access token, so the page can not say which |
 | The agent has a problem, or sends something that is not a report | The same heading with a matching sentence |
 
 Times are written like `2h 17m` (minutes rounded, always two digits). Switching theme is remembered on this browser only.

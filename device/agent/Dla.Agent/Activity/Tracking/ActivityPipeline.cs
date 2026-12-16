@@ -83,7 +83,7 @@ public sealed class ActivityPipeline : IDisposable
         _foregroundMonitor.Start();
     }
 
-    /// <summary>Pausing ends the current period at once, instead of at the next poll.</summary>
+    /// <summary>A Stop ends the current period at once, instead of at the next poll.</summary>
     private void OnTrackingChanged(object? sender, EventArgs e)
     {
         if (!_agentState.TrackingEnabled) _recorder.Flush(DateTimeOffset.UtcNow);

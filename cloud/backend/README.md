@@ -103,7 +103,7 @@ To try it by hand in the browser (http://127.0.0.1:8000/docs): register, then `P
 
 ## Start/Stop lock for the browser extension
 
-Website recording is switched off, or on again, only with a 6-digit code emailed to the signed-in account.
+Tracking (website recording and screen capture) is switched off, or on again, only with a 6-digit code emailed to the signed-in account.
 
 | Route (under `/api/v1/tracking`) | What it does |
 |---|---|

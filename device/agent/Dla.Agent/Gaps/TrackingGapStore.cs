@@ -6,10 +6,9 @@ namespace Dla.Agent.Gaps;
 /// <summary>Why tracking was off. The words are used in the reports, so they are part of contracts/tracking-gap.schema.json.</summary>
 public static class GapReason
 {
-    public const string Stopped = "stopped";                    // website recording stopped with an emailed code
+    public const string Stopped = "stopped";                    // tracking stopped with an emailed code
     public const string ExtensionSilent = "extension_silent";   // the browser is open but the extension is not answering
-    public const string Paused = "paused";                      // paused from the tray
-    public const string AppQuit = "app_quit";                   // Quit from the tray
+    public const string AppQuit = "app_quit";                   // only from older versions, which had Quit in the tray
     public const string AppStopped = "app_stopped";             // the program ended without saying goodbye
 }
 

@@ -11,8 +11,8 @@
     "end": { "type": ["string", "null"], "format": "date-time", "description": "When it came back, cut to the end of the report's period. null while it is still off." },
     "reason": {
       "enum": ["stopped", "extension_silent", "paused", "app_quit", "app_stopped"],
-      "description": "stopped: website recording was stopped with an emailed code. extension_silent: the browser had a window open but its extension did not answer for over two minutes. paused: paused from the tray. app_quit: Quit from the tray. app_stopped: the agent ended without a normal exit and the PC was not restarted."
+      "description": "stopped: tracking (website recording and screen capture) was stopped with an emailed code. extension_silent: the browser had a window open but its extension did not answer for over two minutes while tracking was on. app_stopped: the agent ended without a normal exit (for example it was ended in Task Manager) and the PC was not restarted. paused and app_quit: only in records made by older versions, which had a pause and Quit in the tray."
     },
-    "browser": { "enum": ["chrome", "edge", null], "description": "Which browser, for stopped and extension_silent. null otherwise." }
+    "browser": { "enum": ["chrome", "edge", null], "description": "Which browser, for extension_silent (and for stopped records made by older versions). null otherwise." }
   }
 }

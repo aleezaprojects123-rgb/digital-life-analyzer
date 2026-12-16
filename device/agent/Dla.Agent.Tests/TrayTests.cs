@@ -14,16 +14,6 @@ public class AgentStateTests
     }
 
     [Fact]
-    public void Toggle_flips_the_value_each_time_and_reports_the_new_one()
-    {
-        var state = new AgentState();
-        Assert.False(state.Toggle());
-        Assert.False(state.TrackingEnabled);
-        Assert.True(state.Toggle());
-        Assert.True(state.TrackingEnabled);
-    }
-
-    [Fact]
     public void Changed_fires_only_when_the_value_really_changes()
     {
         var state = new AgentState();
@@ -34,7 +24,7 @@ public class AgentStateTests
         Assert.Equal(0, count);
         state.SetTrackingEnabled(false);
         state.SetTrackingEnabled(false);   // already OFF: no change
-        state.Toggle();
+        state.SetTrackingEnabled(true);
         Assert.Equal(2, count);
     }
 
@@ -44,7 +34,7 @@ public class AgentStateTests
         var members = typeof(AgentState).GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
             .Select(m => m.Name).Where(n => !n.StartsWith("get_") && !n.StartsWith("set_") && !n.StartsWith("add_") && !n.StartsWith("remove_") && n != ".ctor")
             .OrderBy(n => n).ToArray();
-        Assert.Equal(["Changed", "SetTrackingEnabled", "Toggle", "TrackingEnabled"], members);
+        Assert.Equal(["Changed", "SetTrackingEnabled", "TrackingEnabled"], members);
     }
 }
 
@@ -54,74 +44,35 @@ public class TrayControllerTests
     private static ToolStripItem[] Items(TrayController tray) => tray.Menu.Items.Cast<ToolStripItem>().ToArray();
 
     [Fact]
-    public void The_menu_has_exactly_three_items_tracking_dashboard_and_quit()
+    public void The_menu_has_only_the_dashboard_item_no_pause_and_no_quit()
     {
-        // no dashboard is given here, so the dashboard item has nothing to open and says it is not running
+        // no dashboard is given here, so the item has nothing to open and says it is not running
         using var tray = new TrayController(new AgentState());
-        var items = Items(tray);
-        Assert.Equal(["Tracking: ON", "Open dashboard (not running)", "Quit"], items.Select(i => i.Text));
+        Assert.Equal(["Open dashboard (not running)"], Items(tray).Select(i => i.Text));
+        Assert.False(Items(tray)[0].Enabled);
     }
 
     [Fact]
-    public void The_dashboard_item_is_disabled_when_there_is_no_dashboard_to_open()
-    {
-        using var tray = new TrayController(new AgentState());
-        Assert.False(Items(tray)[1].Enabled);
-        Assert.True(Items(tray)[0].Enabled);
-        Assert.True(Items(tray)[2].Enabled);
-    }
-
-    [Fact]
-    public void Clicking_tracking_toggles_the_pause_state_and_the_label_shows_it()
-    {
-        var state = new AgentState();
-        using var tray = new TrayController(state);
-        var tracking = (ToolStripMenuItem)Items(tray)[0];
-
-        tracking.PerformClick();
-        Assert.False(state.TrackingEnabled);
-        Assert.Equal("Tracking: OFF", tracking.Text);
-
-        tracking.PerformClick();
-        Assert.True(state.TrackingEnabled);
-        Assert.Equal("Tracking: ON", tracking.Text);
-    }
-
-    [Fact]
-    public void The_label_follows_the_state_even_when_something_else_changes_it()
-    {
-        var state = new AgentState();
-        using var tray = new TrayController(state);
-        state.SetTrackingEnabled(false);       // for example the next task changing it from outside the menu
-        Assert.Equal("Tracking: OFF", Items(tray)[0].Text);
-    }
-
-    [Fact]
-    public void Quit_raises_the_quit_event_once_per_click()
-    {
-        using var tray = new TrayController(new AgentState());
-        var quits = 0;
-        tray.QuitRequested += (_, _) => quits++;
-        ((ToolStripMenuItem)Items(tray)[2]).PerformClick();
-        Assert.Equal(1, quits);
-    }
-
-    [Fact]
-    public void Pausing_does_not_change_consent_and_does_not_quit()
+    public void Stopping_tracking_adds_nothing_to_the_menu_and_does_not_change_consent()
     {
         using var t = new TempData();
         new ConsentStore(t.DataDir).SaveAcceptance(DateTimeOffset.UtcNow);
         var before = File.ReadAllText(t.ConsentFile);
         var state = new AgentState();
         using var tray = new TrayController(state);
-        var quits = 0;
-        tray.QuitRequested += (_, _) => quits++;
 
-        ((ToolStripMenuItem)Items(tray)[0]).PerformClick();
+        state.SetTrackingEnabled(false);
 
+        Assert.Single(Items(tray));
         Assert.Equal(before, File.ReadAllText(t.ConsentFile));
         Assert.True(new FileConsentGate(new ConsentStore(t.DataDir)).HasConsent);
-        Assert.Equal(0, quits);
+    }
+
+    [Fact]
+    public void The_tray_offers_no_way_to_quit_or_pause_in_code_either()
+    {
+        var names = typeof(ITray).GetMembers().Concat(typeof(TrayController).GetMembers()).Select(m => m.Name).ToList();
+        Assert.DoesNotContain(names, n => n.Contains("Quit", StringComparison.Ordinal) || n.Contains("Toggle", StringComparison.Ordinal) || n.Contains("TrackingLabel", StringComparison.Ordinal));
     }
 
     [Fact]

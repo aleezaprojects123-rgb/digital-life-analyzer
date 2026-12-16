@@ -143,6 +143,7 @@ public sealed class ScreenCaptureConsentTests : IDisposable
     [InlineData(null)]                                                                     // never accepted anything
     [InlineData("""{ "consentVersion": 1, "acceptedAtUtc": "2026-10-29T17:39:30Z" }""")]
     [InlineData("""{ "consentVersion": 2, "acceptedAtUtc": "2026-11-05T10:00:00Z" }""")]   // accepted the text that promised "No screenshots"
+    [InlineData("""{ "consentVersion": 4, "acceptedAtUtc": "2026-12-14T10:00:00Z" }""")]   // accepted the text with a code-free pause and Quit
     public async Task Capture_does_not_start_without_consent_to_the_new_text(string? savedConsent)
     {
         if (savedConsent is not null) _temp.WriteConsentFile(savedConsent);
@@ -169,7 +170,51 @@ public sealed class ScreenCaptureConsentTests : IDisposable
     }
 
     [Fact]
-    public async Task Pausing_stops_screenshots_at_once_and_resuming_allows_them_again()
+    public async Task A_verified_stop_pauses_capture_and_a_verified_start_resumes_it()
+    {
+        using var rig = new Rig(_temp.DataDir);
+        using var server = new TestSigner();
+        var sw = new Dla.Agent.Switch.TrackingSwitch(_temp.DataDir, rig.State, publicKey: server.PublicKey);
+        sw.Load();
+        rig.Consent.SaveAcceptance(T0);
+        await rig.Poll(3);
+        var before = rig.Capture.Screenshots;
+        Assert.True(before > 0);
+
+        var stop = server.Sign(on: false, 1000);
+        sw.Apply(stop.Payload, stop.Signature);
+        await rig.Poll(5);
+        Assert.Equal(before, rig.Capture.Screenshots);
+
+        using var forger = new TestSigner();
+        var forged = forger.Sign(on: true, 2000);
+        sw.Apply(forged.Payload, forged.Signature);
+        await rig.Poll(3);
+        Assert.Equal(before, rig.Capture.Screenshots);
+
+        var start = server.Sign(on: true, 3000);
+        sw.Apply(start.Payload, start.Signature);
+        await rig.Poll(3);
+        Assert.True(rig.Capture.Screenshots > before);
+    }
+
+    [Fact]
+    public async Task A_verified_start_never_captures_without_consent()
+    {
+        using var rig = new Rig(_temp.DataDir);
+        using var server = new TestSigner();
+        var sw = new Dla.Agent.Switch.TrackingSwitch(_temp.DataDir, rig.State, publicKey: server.PublicKey);
+        var start = server.Sign(on: true, 1000);
+        sw.Apply(start.Payload, start.Signature);
+
+        await rig.Poll(5);
+
+        Assert.Equal(0, rig.Capture.Screenshots);
+        Assert.Empty(rig.Periods());
+    }
+
+    [Fact]
+    public async Task Switching_off_stops_screenshots_at_once_and_switching_on_allows_them_again()
     {
         using var rig = new Rig(_temp.DataDir);
         rig.Consent.SaveAcceptance(T0);

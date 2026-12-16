@@ -392,7 +392,7 @@ export function Comparison({ comparison, label }) {
  */
 // What was off, and why. "Website recording" reasons leave the Windows app running; the others stop everything.
 const GAP_WORDS = {
-  stopped: ["Website recording", () => "stopped with an emailed code"],
+  stopped: ["Tracking", () => "stopped with an emailed code"],
   extension_silent: ["Website recording", (browser) => `the extension was not responding in ${browser}`],
   paused: ["Tracking", () => "paused from the tray icon"],
   app_quit: ["Tracking", () => "the app was quit from the tray icon"],

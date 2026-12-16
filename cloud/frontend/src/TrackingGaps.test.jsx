@@ -17,11 +17,11 @@ describe("times tracking was off", () => {
   });
 
   it("says from when to when, what was off and why, newest first", () => {
-    const parsed = parseToday(answer([gap("paused"), gap("stopped", { start: at(16, 0), end: at(16, 10), browser: "chrome" })]));
+    const parsed = parseToday(answer([gap("paused"), gap("stopped", { start: at(16, 0), end: at(16, 10) })]));
     render(<TrackingGapsSection gaps={parsed.trackingGaps} />);
     const rows = screen.getAllByRole("listitem").map((li) => li.textContent);
     expect(rows).toEqual([
-      "Website recording was off from 13 Dec, 16:00 to 13 Dec, 16:10 · stopped with an emailed code",
+      "Tracking was off from 13 Dec, 16:00 to 13 Dec, 16:10 · stopped with an emailed code",
       "Tracking was off from 13 Dec, 14:02 to 13 Dec, 14:30 · paused from the tray icon",
     ]);
   });

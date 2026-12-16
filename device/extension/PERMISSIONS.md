@@ -9,7 +9,7 @@ Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension 
 **How it is limited:**
 - The URL is cleaned inside the extension before anything is kept: scheme, domain and path only; query string, fragment, port and any `user:password@` are removed; long random-looking or sensitive path segments are replaced with `*`.
 - The title is shortened, and dropped for pages with masked paths and for webmail and messaging sites.
-- Nothing is recorded unless the companion Windows app confirms the user has given consent and has not paused tracking. If the app cannot be reached, nothing is recorded.
+- Nothing is recorded unless the companion Windows app confirms the user has given consent and tracking has not been stopped. If the app cannot be reached, nothing is recorded.
 - Internal browser pages, local files and private (incognito) windows are never recorded (`"incognito": "not_allowed"`).
 - No content scripts: the extension never reads what is on a page, form fields or anything typed. It does not read captions, creators, audio, hashtags or any other content of what the user watches: it measures behaviour (which platform, what kind of activity, how long, how many items), not content.
 - To count items (for example Reels watched) it compares the address of the page with the address it saw before. The item id in that address is held in memory only to notice a change; it is never stored or sent.

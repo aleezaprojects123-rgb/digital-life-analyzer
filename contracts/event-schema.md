@@ -14,19 +14,22 @@ desktop (`agent`) events, `app`, `idle` or `presence`, and it now lists the fiel
 
 The local program now also reads the screen. This does **not** change the event fields below: events still come only from the extension.
 
-- While tracking is on and the user has accepted the current consent text (version 4 since 13 Dec 2026), the program screenshots the window in front every few seconds and reads it with Windows OCR.
+- While tracking is on and the user has accepted the current consent text (version 5 since 16 Dec 2026), the program screenshots the window in front every few seconds and reads it with Windows OCR.
 - The screenshot and the text are processed **in memory only**. They are never written to disk, the database or a log, and never sent anywhere.
 - What is stored is an **activity period**, in its own SQLite table, described by [activity-period.schema.json](activity-period.schema.json): start, end, duration, category (nine categories), evidence state, status, method, program name, and whether media was playing.
-- No screenshot is taken while tracking is paused, the PC is locked, or consent is missing or outdated. An **excluded program** is never screenshotted; only the start and end time are kept, without its name.
+- No screenshot is taken while tracking is stopped, the PC is locked, or consent is missing or outdated. An **excluded program** is never screenshotted; only the start and end time are kept, without its name.
 - Screen capture reads whatever is visible, including private (incognito) windows, hidden sites, messages and typed text. It cannot tell them apart.
 - Activity periods are deleted after 30 days, stay on the PC, and are never added to website totals.
 
-## Stop/Start lock and tracking gaps (added 13 Dec 2026)
+## Stop/Start lock and tracking gaps (added 13 Dec 2026, changed 16 Dec 2026)
+
+*The 16 Dec 2026 change needs approval from both teammates.*
 
 Events are unchanged. Two things were added around them:
 
-- **Lock:** the extension records websites by itself once consent is given. Stopping and starting it each need a code emailed to the signed-in account. The server keeps the account's email and password hash, a random installation id, on/off and when it changed, and hashed codes. No event or activity goes to the server.
-- **Heartbeat:** every 30 seconds the extension sends the agent on 127.0.0.1 `POST /extension-state` with exactly `{"state": "on" | "off", "browser": "chrome" | "edge"}`. It is refused without consent or from an extension that is not on the allowlist.
+- **Lock:** tracking is on once consent is given. There is **one switch per account** for website recording **and** screen capture; stopping and starting each need a code emailed to the signed-in account. When the server cannot be reached, neither is possible. The server keeps the account's email and password hash, a random installation id per browser, on/off and when it changed, and hashed codes. No event or activity goes to the server.
+- **Signed receipt:** the server answers sign-in, state and code checks with `{"payload", "signature"}`. The payload is `dla-switch-v1|<account id>|on or off|<changed at, milliseconds>`; the signature is ECDSA P-256 with SHA-256 over it (r then s, 64 bytes, base64). The agent holds only the public key. It ignores a receipt that does not verify, is older than the one it has, or is for another account than the first it saw.
+- **Heartbeat:** every 30 seconds the extension sends the agent on 127.0.0.1 `POST /extension-state` with exactly `{"browser": "chrome" | "edge"}`, plus `"receipt": {"payload", "signature"}` once the extension has one. It is refused without consent or from an extension that is not on the allowlist.
 - **Gaps:** the agent stores when tracking was off, and why, in its own tables (30 days) and adds them to reports as `trackingGaps`, described by [tracking-gap.schema.json](tracking-gap.schema.json). They are never synced and are not part of any total.
 
 ## Purpose

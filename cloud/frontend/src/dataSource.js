@@ -32,7 +32,7 @@ const REPORT_ROUTES = {
 /**
  * Why a read failed, in the screens' words:
  *   unreachable  the app on this PC did not answer (not running, or nothing behind /agent)
- *   refused      it answered 403: no consent yet, tracking paused, or the dev access token is missing or out of date
+ *   refused      it answered 403: no consent yet, tracking stopped, or the dev access token is missing or out of date
  *   failed       it answered with an error
  *   malformed    it answered, but not with a report
  */

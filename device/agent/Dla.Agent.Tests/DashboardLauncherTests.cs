@@ -390,7 +390,7 @@ public class LocalDashboardTests
 /// <summary>The tray's dashboard item, with a fake dashboard and a fake icon: no real icon, no real files, no browser.</summary>
 public class TrayDashboardItemTests
 {
-    private static ToolStripMenuItem Dash(TrayController tray) => (ToolStripMenuItem)tray.Menu.Items[1];
+    private static ToolStripMenuItem Dash(TrayController tray) => (ToolStripMenuItem)tray.Menu.Items[0];
 
     [Fact]
     public void Ready_shows_the_plain_label_and_is_enabled()
@@ -420,14 +420,10 @@ public class TrayDashboardItemTests
     }
 
     [Fact]
-    public void The_menu_keeps_its_three_items_in_order_with_quit_last()
+    public void Opening_the_dashboard_is_the_only_thing_the_menu_offers()
     {
         using var tray = new TrayController(new AgentState(), new FakeDashboard());
-        Assert.Equal(["Tracking: ON", "Open dashboard", "Quit"], tray.Menu.Items.Cast<ToolStripItem>().Select(i => i.Text));
-        var quits = 0;
-        tray.QuitRequested += (_, _) => quits++;
-        ((ToolStripMenuItem)tray.Menu.Items[2]).PerformClick();
-        Assert.Equal(1, quits);
+        Assert.Equal(["Open dashboard"], tray.Menu.Items.Cast<ToolStripItem>().Select(i => i.Text));
     }
 
     [Fact]
@@ -508,15 +504,9 @@ public class TrayDashboardItemTests
     {
         var dashboard = new FakeDashboard { OpenThrows = new InvalidOperationException("boom") };
         using var tray = new TrayController(new AgentState(), dashboard);
-        var quits = 0;
-        tray.QuitRequested += (_, _) => quits++;
-
         var ex = Record.Exception(() => Dash(tray).PerformClick());
         Assert.Null(ex);
         Assert.Equal(1, dashboard.OpenCalls);
-
-        ((ToolStripMenuItem)tray.Menu.Items[2]).PerformClick();                 // the tray still works
-        Assert.Equal(1, quits);
 
         dashboard.CheckThrows = true;
         Assert.Null(Record.Exception(() => tray.RefreshDashboardItem()));
@@ -524,7 +514,7 @@ public class TrayDashboardItemTests
     }
 
     [Fact]
-    public void The_dashboard_item_does_not_touch_the_tracking_state_or_the_pause_toggle()
+    public void The_dashboard_item_does_not_touch_the_tracking_state()
     {
         var state = new AgentState();
         using var tray = new TrayController(state, new FakeDashboard());
@@ -532,7 +522,6 @@ public class TrayDashboardItemTests
         Dash(tray).PerformClick();
 
         Assert.True(state.TrackingEnabled);
-        Assert.Equal("Tracking: ON", tray.Menu.Items[0].Text);
     }
 }
 

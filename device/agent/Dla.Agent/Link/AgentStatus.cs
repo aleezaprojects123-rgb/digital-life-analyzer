@@ -7,7 +7,7 @@ namespace Dla.Agent.Link;
 /// <summary>
 /// The whole content of the status answer. Three flags and a number, nothing about what the user did.
 ///
-/// "Consented" is true only while the user has accepted AND tracking is not paused, so an extension that reads
+/// "Consented" is true only while the user has accepted AND tracking is not stopped, so an extension that reads
 /// only this one value stays silent whenever recording is not allowed. "TrackingEnabled" never says ON without
 /// consent either. "ConsentVersion" is the terms version the user accepted, or 0 when there is no valid consent.
 /// </summary>

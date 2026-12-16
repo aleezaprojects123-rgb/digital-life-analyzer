@@ -6,15 +6,15 @@ namespace Dla.Agent.Tray;
 
 /// <summary>
 /// The system-tray icon and its right-click menu:
-///   "Tracking: ON" / "Tracking: OFF"  toggles the agent's pause state, and the label shows it,
 ///   "Open dashboard"                  opens the dashboard in the default browser, but only when it can work. Otherwise the
 ///                                     item is greyed out and says why: "(files not found)" when the ui folder next to the
 ///                                     program is missing, "(not running)" when the agent's link is not up. It is looked at
-///                                     again every time the menu opens,
-///   "Quit"                            removes the icon and lets the program end.
+///                                     again every time the menu opens.
+/// There is deliberately no pause and no Quit: tracking is stopped only with an emailed code (the extension), and the
+/// program ends at sign-out or shutdown, in Task Manager, or by being uninstalled.
 ///
 /// Only AgentHost creates this class, and only after the consent gate says yes. Nothing exists in the tray until
-/// Show() is called. The toggle changes only <see cref="AgentState"/>; website tracking and screen capture both obey it.
+/// Show() is called. The icon only shows <see cref="AgentState"/>: tracking stopped or on.
 /// The dashboard item never starts a browser by itself: only a click on it does, and then through <see cref="IDashboard"/>.
 ///
 /// EXACTLY ONE ICON PER PROCESS. The Windows icon is created lazily inside Show(), and a process-wide slot allows
@@ -26,7 +26,6 @@ public sealed class TrayController : ITray
     public const string DashboardLabel = "Open dashboard";
     public const string DashboardMissingLabel = "Open dashboard (files not found)";
     public const string DashboardNotRunningLabel = "Open dashboard (not running)";
-    public const string QuitLabel = "Quit";
     public const string ToolTip = "Digital Life Analyzer (reads your screen while tracking is on)";
 
     private static int s_iconOwners;   // 0 or 1: whether some controller in this process owns the one tray icon
@@ -34,7 +33,6 @@ public sealed class TrayController : ITray
     private readonly AgentState _state;
     private readonly Func<ITrayIcon> _createIcon;
     private readonly ContextMenuStrip _menu;
-    private readonly ToolStripMenuItem _trackingItem;
     private readonly ToolStripMenuItem _dashboardItem;
     private readonly IDashboard? _dashboard;
     private readonly Icon _iconOn = TrayIconFactory.Create(trackingOn: true);
@@ -43,8 +41,6 @@ public sealed class TrayController : ITray
     private ITrayIcon? _icon;
     private bool _ownsSlot;
     private bool _disposed;
-
-    public event EventHandler? QuitRequested;
 
     /// <param name="dashboard">What "Open dashboard" opens. Without one the item stays greyed out ("not running").</param>
     public TrayController(AgentState state, IDashboard? dashboard = null) : this(state, () => new WinFormsTrayIcon(), dashboard) { }
@@ -55,25 +51,17 @@ public sealed class TrayController : ITray
         _createIcon = createIcon;
         _dashboard = dashboard;
 
-        _trackingItem = new ToolStripMenuItem();
-        _trackingItem.Click += (_, _) => _state.Toggle();
-
         _dashboardItem = new ToolStripMenuItem();
         _dashboardItem.Click += (_, _) => OpenDashboard();
-        var quit = new ToolStripMenuItem(QuitLabel);
-        quit.Click += (_, _) => QuitRequested?.Invoke(this, EventArgs.Empty);
 
         _menu = new ContextMenuStrip();
-        _menu.Items.AddRange([_trackingItem, _dashboardItem, quit]);
+        _menu.Items.Add(_dashboardItem);
         _menu.Opening += (_, _) => RefreshDashboardItem();   // the files or the link may have changed since the last time
 
         _state.Changed += OnStateChanged;
         Refresh();
         RefreshDashboardItem();
     }
-
-    /// <summary>The menu label for a tracking value.</summary>
-    public static string TrackingLabel(bool trackingEnabled) => $"Tracking: {(trackingEnabled ? "ON" : "OFF")}";
 
     internal ContextMenuStrip Menu => _menu;
 
@@ -112,7 +100,6 @@ public sealed class TrayController : ITray
 
     private void Refresh()
     {
-        _trackingItem.Text = TrackingLabel(_state.TrackingEnabled);
         lock (_gate)
         {
             if (_icon is not null && !_disposed) _icon.Icon = _state.TrackingEnabled ? _iconOn : _iconOff;

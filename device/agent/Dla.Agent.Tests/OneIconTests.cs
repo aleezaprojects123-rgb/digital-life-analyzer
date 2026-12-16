@@ -349,6 +349,8 @@ public class ExitPathTests
     private sealed class FakeExitSource : IExitSource
     {
         public event Action? SessionEnding;
+        public event Action? Interrupted;
+        public void RaiseInterrupted() => Interrupted?.Invoke();
         public event Action? ApplicationExit;
         public event Action? ProcessExit;
         public event Action<Exception?>? Crash;
@@ -452,25 +454,31 @@ public class ExitPathTests
     }
 
     [Fact]
-    public void Quit_in_the_menu_ends_the_loop_and_disposing_the_context_removes_the_icon()
+    public void Ctrl_C_with_a_message_loop_asks_it_to_end_and_ends_nothing_by_force()
     {
-        var icons = new FakeIconFactory();
-        var state = new AgentState();
-        TrayController? controller = null;
-        using var host = new AgentHost(new FakeGate { HasConsent = true }, () => controller = new TrayController(state, icons.Create));
-        Assert.True(host.TryStart());
+        using var rig = new Rig();
+        var ended = 0;
+        rig.Cleanup.EndProcess = () => ended++;
 
-        var context = new AgentApplicationContext(host);
-        var exited = false;
-        context.ThreadExit += (_, _) => exited = true;
+        rig.Source.RaiseInterrupted();
 
-        ((ToolStripMenuItem)controller!.Menu.Items[2]).PerformClick();            // the Quit item
-        Assert.True(exited);
-        context.Dispose();                                                         // what the end of Application.Run does
+        Assert.Equal((1, 0), (rig.ExitRequests, ended));
+        rig.Source.RaiseApplicationExit();                 // the loop then ends
+        rig.AssertIconGone();
+    }
 
-        Assert.Equal(0, icons.VisibleNow);
-        Assert.Equal(1, icons.Made[0].DisposeCalls);
-        Assert.False(TrayController.ProcessOwnsIcon);
+    [Fact]
+    public void Ctrl_C_before_the_message_loop_exists_cleans_up_and_ends_the_process()
+    {
+        using var rig = new Rig();
+        var ended = 0;
+        rig.Cleanup.RequestExit = null;
+        rig.Cleanup.EndProcess = () => ended++;
+
+        rig.Source.RaiseInterrupted();
+
+        Assert.Equal(1, ended);
+        rig.AssertIconGone();
     }
 
     [Fact]

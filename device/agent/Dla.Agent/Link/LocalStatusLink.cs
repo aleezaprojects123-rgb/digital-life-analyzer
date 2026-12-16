@@ -72,10 +72,12 @@ public sealed partial class LocalStatusLink : IAgentLink
     private readonly IDisposable? _owned;   // storage upkeep that lives and dies with the link
 
     private readonly Gaps.TrackingGapMonitor? _gaps;
+    private readonly Switch.IReceiptSink? _switch;
 
-    public LocalStatusLink(AgentLinkConfig config, IStatusSource status, IAgentLog? log = null, IEventSink? sink = null, Media.MediaCollector? media = null, IDisposable? owned = null, Reports.IReportService? reports = null, UiAccess? ui = null, Dashboard.StaticFiles? files = null, Gaps.TrackingGapMonitor? gaps = null)
+    public LocalStatusLink(AgentLinkConfig config, IStatusSource status, IAgentLog? log = null, IEventSink? sink = null, Media.MediaCollector? media = null, IDisposable? owned = null, Reports.IReportService? reports = null, UiAccess? ui = null, Dashboard.StaticFiles? files = null, Gaps.TrackingGapMonitor? gaps = null, Switch.IReceiptSink? receipts = null)
     {
         _gaps = gaps;
+        _switch = receipts;
         _reports = reports;
         _ui = ui;
         _files = files;
@@ -240,7 +242,7 @@ public sealed partial class LocalStatusLink : IAgentLink
                 var (header, body) = await ReadRequestAsync(stream, timeout.Token);
                 if (header is null) return;                   // too big, cut off or empty: just hang up
 
-                var answer = Evaluate(header, _config, _status, body, _sink, IsDuplicateAndRecord, ForgetId, AcceptedEvent, _reports, _log, _ui, _files, _gaps);
+                var answer = Evaluate(header, _config, _status, body, _sink, IsDuplicateAndRecord, ForgetId, AcceptedEvent, _reports, _log, _ui, _files, _gaps, _switch);
                 if (answer.Status is 400 or 500 && header.StartsWith("POST ", StringComparison.Ordinal))
                     _log?.Write($"Browser event refused: HTTP {answer.Status} {answer.Json}");   // a reason code only, never event content
                 await stream.WriteAsync(BuildResponse(answer), timeout.Token);
@@ -505,7 +507,8 @@ public sealed partial class LocalStatusLink : IAgentLink
         IAgentLog? log = null,
         UiAccess? ui = null,
         Dashboard.StaticFiles? files = null,
-        Gaps.IHeartbeatSink? heartbeat = null)
+        Gaps.IHeartbeatSink? heartbeat = null,
+        Switch.IReceiptSink? receipts = null)
     {
         var forbidden = new StatusAnswer(403, null, null);
 
@@ -575,14 +578,15 @@ public sealed partial class LocalStatusLink : IAgentLink
             return corsOrigin is not null ? new StatusAnswer(204, null, corsOrigin) : forbidden;
         }
 
-        // "I am here, and website recording is on / stopped." Accepted while paused too (that is not the extension being silent),
-        // but never without consent.
+        // "I am here", with the server's signed state if the extension has one. Accepted while stopped too (that is how a Start
+        // arrives), but never without consent. A receipt that does not verify changes nothing.
         if (method == "POST" && target == "/extension-state")
         {
             if (status.GetStatus().ConsentVersion == 0) return forbidden;
-            if (!TryReadHeartbeat(body, out var browser, out var stopped))
+            if (!TryReadHeartbeat(body, out var browser, out var receipt))
                 return new StatusAnswer(400, "{\"error\":\"invalid_state\"}", corsOrigin);
-            heartbeat?.Heartbeat(browser, stopped);
+            if (receipt is { } r) receipts?.Apply(r.Payload, r.Signature);
+            heartbeat?.Heartbeat(browser);
             return new StatusAnswer(200, "{\"ok\":true}", corsOrigin);
         }
 
@@ -654,22 +658,29 @@ public sealed partial class LocalStatusLink : IAgentLink
         }
     }
 
-    /// <summary>Exactly {"state":"on"|"off","browser":"chrome"|"edge"} and nothing else.</summary>
-    private static bool TryReadHeartbeat(string? body, out string browser, out bool stopped)
+    /// <summary>{"browser":"chrome"|"edge"}, with at most one more member, "receipt": {"payload","signature"}. Nothing else.</summary>
+    private static bool TryReadHeartbeat(string? body, out string browser, out (string Payload, string Signature)? receipt)
     {
         browser = "";
-        stopped = false;
-        if (string.IsNullOrWhiteSpace(body) || body.Length > 200) return false;
+        receipt = null;
+        if (string.IsNullOrWhiteSpace(body) || body.Length > 1000) return false;
         try
         {
             using var doc = System.Text.Json.JsonDocument.Parse(body);
             var root = doc.RootElement;
-            if (root.ValueKind != System.Text.Json.JsonValueKind.Object || root.EnumerateObject().Count() != 2) return false;
-            if (!root.TryGetProperty("state", out var s) || s.ValueKind != System.Text.Json.JsonValueKind.String) return false;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return false;
             if (!root.TryGetProperty("browser", out var b) || b.ValueKind != System.Text.Json.JsonValueKind.String) return false;
-            if (s.GetString() is not ("on" or "off")) return false;
+            var expected = 1;
+            if (root.TryGetProperty("receipt", out var r))
+            {
+                expected = 2;
+                if (r.ValueKind != System.Text.Json.JsonValueKind.Object || r.EnumerateObject().Count() != 2) return false;
+                if (!r.TryGetProperty("payload", out var p) || p.ValueKind != System.Text.Json.JsonValueKind.String) return false;
+                if (!r.TryGetProperty("signature", out var s) || s.ValueKind != System.Text.Json.JsonValueKind.String) return false;
+                receipt = (p.GetString()!, s.GetString()!);
+            }
+            if (root.EnumerateObject().Count() != expected) return false;
             browser = b.GetString()!;
-            stopped = s.GetString() == "off";
             return Gaps.TrackingGapMonitor.Browsers.Contains(browser);
         }
         catch (System.Text.Json.JsonException)

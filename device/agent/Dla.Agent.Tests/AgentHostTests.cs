@@ -8,7 +8,6 @@ internal sealed class FakeTray : ITray
 {
     public int ShowCalls, DisposeCalls;
     public bool ShowThrows;
-    public event EventHandler? QuitRequested;
 
     public void Show()
     {
@@ -17,7 +16,6 @@ internal sealed class FakeTray : ITray
     }
 
     public void Dispose() => DisposeCalls++;
-    public void RaiseQuit() => QuitRequested?.Invoke(this, EventArgs.Empty);
 }
 
 internal sealed class FakeGate : IConsentGate
@@ -152,20 +150,16 @@ public class AgentApplicationContextTests
     }
 
     [Fact]
-    public void Quit_in_the_tray_ends_the_context_and_disposing_it_removes_the_tray()
+    public void Ending_the_message_loop_and_disposing_the_context_removes_the_tray()
     {
         var tray = new FakeTray();
         var host = new AgentHost(new FakeGate { HasConsent = true }, () => tray);
         host.TryStart();
 
         using var context = new AgentApplicationContext(host);
-        var exited = false;
-        context.ThreadExit += (_, _) => exited = true;
-
-        tray.RaiseQuit();
-        Assert.True(exited);
-
+        context.ExitThread();                  // what the shutdown and Ctrl+C paths ask for
         context.Dispose();
+
         Assert.Equal(1, tray.DisposeCalls);
     }
 }

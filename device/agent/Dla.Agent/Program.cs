@@ -28,6 +28,10 @@ internal static class Program
         var state = new AgentState();
         var log = new FileAgentLog(store.DataDir);
 
+        // Stopped or on, as the last emailed code left it. Applied before anything that could record or capture exists.
+        var trackingSwitch = new Dla.Agent.Switch.TrackingSwitch(store.DataDir, state, log);
+        trackingSwitch.Load();
+
         var onboarding = new OnboardingFlow(
             gate, store,
             askUser: ShowConsentWindow,
@@ -50,19 +54,14 @@ internal static class Program
         //
         // SCREEN CAPTURE IS ON (createActivityPipeline below): screenshots of the window in front, OCR, and the name of that program.
         // It starts only inside AgentHost.TryStart, after consent to the CURRENT text (ConsentText.Version), and the privacy gate checks
-        // consent, pause, screen lock and excluded programs again before every screenshot. If what is captured ever changes, change the
+        // consent, the emailed-code stop, screen lock and excluded programs again before every screenshot. If what is captured ever changes, change the
         // consent text and raise its Version, so everyone is asked again.
         Dla.Agent.Storage.IActivityPeriodStore? activityStore = null;     // set when the link opens the database
         Func<bool>? hasMediaProvider = null;
         Dla.Agent.Gaps.TrackingGapMonitor? gapMonitor = null;      // records when tracking is off; created with the link
         using var host = new AgentHost(
             gate,
-            createTray: () =>
-            {
-                var tray = new TrayController(state, dashboard);
-                tray.QuitRequested += (_, _) => gapMonitor?.NoteQuit();   // only a chosen Quit is a gap, not logoff or shutdown
-                return tray;
-            },
+            createTray: () => new TrayController(state, dashboard),
             createLink: () =>
             {
                 var status = new AgentStatusProvider(gate, state);
@@ -98,7 +97,7 @@ internal static class Program
                 var ui = Dla.Agent.Link.UiAccess.Create(store.DataDir, log);     // the secret the separate window reads to ask for reports
                 // The dashboard files are served with the CURRENT secret in the page (asked for on every request), so the page can ask for reports.
                 var files = new Dla.Agent.Dashboard.StaticFiles(uiFolder, () => ui?.Token, log);
-                return new LocalStatusLink(AgentLinkConfig.Load(store.DataDir), status, log, sink: sink, media: media, owned: upkeep, reports: reports, ui: ui, files: files, gaps: gapMonitor);
+                return new LocalStatusLink(AgentLinkConfig.Load(store.DataDir), status, log, sink: sink, media: media, owned: upkeep, reports: reports, ui: ui, files: files, gaps: gapMonitor, receipts: trackingSwitch);
             },
             log: log,
             startup: new StartupRegistration(new RunKeyEntry(), log: log),     // the ONE start-with-Windows entry, set up only after consent
@@ -111,7 +110,8 @@ internal static class Program
             });
         hostForDashboard = host;
 
-        // The icon is removed and the link is closed on every way out: Quit, logoff or shutdown, a crash, application exit and process exit.
+        // The icon is removed and the link is closed on every way out: logoff or shutdown, Ctrl+C under `dotnet run`, a crash,
+        // application exit and process exit.
         using var exitSource = new SystemExitSource();
         exitSource.Crash += _ => gapMonitor?.NoteCrash();   // subscribed before the cleanup, which closes the monitor
         using var cleanup = new ExitCleanup(host, exitSource, log);
@@ -136,7 +136,7 @@ internal static class Program
         return form.Decision;
     }
 
-    /// <summary>Lives in the tray with no window until the user chooses Quit.</summary>
+    /// <summary>Lives in the tray with no window until the session ends.</summary>
     private static void RunUntilQuit(AgentHost host, ExitCleanup cleanup)
     {
         using var context = new AgentApplicationContext(host);

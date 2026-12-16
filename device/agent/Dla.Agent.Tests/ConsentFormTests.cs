@@ -102,17 +102,21 @@ public class ConsentTextTests
     [Fact]
     public void The_version_is_a_constant_and_is_4_after_the_emailed_code_lock_was_added()
     {
-        Assert.Equal(4, ConsentText.Version);
+        Assert.Equal(5, ConsentText.Version);
     }
 
     [Fact]
     public void The_text_says_stopping_website_recording_needs_an_emailed_code_and_stopping_everything_does_not()
     {
-        Assert.Contains("the browser extension records websites by itself", Body);
+        Assert.Contains("the browser extension records websites by itself and the app takes screenshots", Body);
         Assert.Contains("each need a 6-digit code emailed to your account", Body);
         Assert.Contains("Signing out needs a code too.", Body);
-        Assert.Contains("This switches website recording only. Screenshots continue until you pause or quit from the tray icon.", Body);
-        Assert.Contains("You never need a code to stop everything", Body);
+        Assert.Contains("There is one switch for both. A Stop stops website recording and screenshots, and a Start starts both again.", Body);
+        Assert.Contains("When the Digital Life Analyzer server cannot be reached, tracking cannot be stopped or started.", Body);
+        Assert.Contains("The tray icon has no pause and no Quit. You can end the app without a code only in Task Manager or by uninstalling it.", Body);
+        Assert.Contains("The app follows only the first account it sees.", Body);
+        Assert.DoesNotContain("from the tray", Body);
+        Assert.DoesNotContain("paused", Body);
     }
 
     [Fact]
@@ -120,7 +124,7 @@ public class ConsentTextTests
     {
         Assert.Contains("Your email address and password are sent to the Digital Life Analyzer server", Body);
         Assert.Contains("The server keeps your email address, a scrambled (hashed) form of your password", Body);
-        Assert.Contains("whether website recording is on or stopped there and when that last changed", Body);
+        Assert.Contains("whether tracking is on or stopped for your account and when that last changed", Body);
         Assert.Contains("never your password", Body);
         Assert.DoesNotContain("Nothing is sent anywhere unless", Body);       // no longer true once you sign in
     }
@@ -201,7 +205,6 @@ public class ConsentTextTests
     public void The_text_tells_the_user_DLA_can_start_with_Windows_and_how_to_stop_that()
     {
         Assert.Contains("can start by itself when you sign in to Windows", Body);
-        Assert.Contains("Quit stops it until your next sign-in", Body);
         Assert.Contains("Windows Settings > Apps > Startup", Body);
         Assert.Contains("If you do not accept, or this consent is no longer on record, it does not start with Windows and nothing is recorded.", Body);
     }
@@ -229,8 +232,7 @@ public class ConsentTextTests
         Assert.Contains("It never saves a screenshot or the text read from it.", Body);
         Assert.Contains("No keystroke logging", Body);
         Assert.Contains("optional", Body);
-        Assert.Contains("pause or stop it from the tray icon", Body);
-        Assert.Contains("Pausing stops the screenshots at once.", Body);
+        Assert.Contains("Stopping it needs a code and a working connection to the server.", Body);
         Assert.Contains("If you decline or close this window, nothing is recorded and nothing is saved", Body);
         Assert.Contains("Opening the app is not consent", Body);
     }

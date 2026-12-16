@@ -16,11 +16,17 @@ The tray icon is created **only by `AgentHost`, and only after the consent gate 
 
 | Item | What it does today |
 |---|---|
-| **Tracking: ON** / **Tracking: OFF** | Toggles the agent's own pause state, and the label and icon colour show it (default ON after consent). **It only changes that value.** Nothing is tracked yet, and the tooltip says so. |
 | **Open dashboard** | Opens `http://127.0.0.1:49721/` (built from the port constant `AgentLinkConfig.DefaultPort`, never a copy of the number) in your **default browser**. It is greyed out, and says why, unless the agent's link is up **and** the dashboard files are there: **"Open dashboard (not running)"** when the link did not start (for example another program holds the port, so the browser is never sent to someone else's page), **"Open dashboard (files not found)"** when `ui\index.html` is not in the `ui` folder next to `Dla.Agent.exe`. It looks again every time the menu opens, and again at the click, so copying the `ui` folder in needs no restart. A browser that cannot be started gives one line in `agent.log` (the kind of error only) and nothing else. |
-| **Quit** | Removes the icon and ends the program cleanly. |
 
-The pause state lives in memory only, so it is ON again after a restart. Pausing never changes consent.
+There is **no pause and no Quit**. The icon is coloured while tracking is on and grey while it is stopped. Without a code the program can only be ended in **Task Manager** or by uninstalling it; Windows sign-out and shutdown also end it. A developer can end a `dotnet run` with **Ctrl+C**.
+
+## The one switch (emailed code)
+
+**Stop** and **Start** in the extension need a 6-digit code emailed to the signed-in account. They switch website recording **and** screen capture together. The server signs the new state; the extension sends that receipt with its heartbeat (`POST /extension-state`); `Switch/TrackingSwitch.cs` checks the signature with the public key built into it and saves the receipt in `%LocalAppData%\DigitalLifeAnalyzer\tracking-switch.json`, so a Stop survives a restart. A damaged file means stopped. When the server cannot be reached, tracking cannot be stopped or started.
+
+- **A different server** has its own key pair: put its public key in `TrackingSwitch.ServerPublicKey` and rebuild. The private half stays in the server's `.env` (`TRACKING_SIGNING_KEY`) and nowhere else.
+- **To change which account the agent listens to** (it keeps the first one it saw): with the old account, make sure tracking is on and sign out in the extension; end the agent in Task Manager; delete `tracking-switch.json`; start the agent; sign in with the new account.
+- **Honest limits:** deleting `tracking-switch.json` while the agent is not running turns tracking on again, also without a code. A change reaches the agent only while a browser with the extension is running. Removing the extension leaves the last state as it was.
 
 **The dashboard files.** The agent serves the built dashboard from the `ui` folder next to `Dla.Agent.exe` on its own local link (see "The dashboard files on the local link" below). The `ui` folder is not part of the repository and is not built by `dotnet build`: the dashboard is built in `cloud/frontend` and its `dist` folder is copied there (the publish script comes in a later step, and the dashboard's own change to read the token from the page is also a later step, so today the served page is only as good as the build you copy in).
 
@@ -40,7 +46,7 @@ If the agent itself crashes or is ended, nothing restarts it until the next sign
 
 ## What the program collects
 
-**Nothing by itself.** The Chrome/Edge extension is the ONLY activity collector. The program only receives the extension's finished browser periods on `127.0.0.1`, checks them, stamps the recording session id, optionally adds the title/artist the Windows media controls show for a browser tab that was playing, and saves them to SQLite. From those stored periods it calculates the reports on request; the reports hold page titles and site names (see "Reports and their two lists"), and stay on this PC. There is no desktop tracker: no foreground-application tracking, no program names, no Python process, and no idle or presence measurement. Pausing from the tray, or withdrawing consent, makes the status link tell the extension to stop recording.
+**Nothing by itself.** The Chrome/Edge extension is the ONLY activity collector. The program only receives the extension's finished browser periods on `127.0.0.1`, checks them, stamps the recording session id, optionally adds the title/artist the Windows media controls show for a browser tab that was playing, and saves them to SQLite. From those stored periods it calculates the reports on request; the reports hold page titles and site names (see "Reports and their two lists"), and stay on this PC. There is no desktop tracker: no foreground-application tracking, no program names, no Python process, and no idle or presence measurement. A Stop with an emailed code, or withdrawing consent, makes the status link tell the extension to stop recording.
 
 ## One icon
 
@@ -49,10 +55,10 @@ The agent is built so that a Windows user sees **exactly one** tray icon while i
 1. **One guard for the whole product.** The first thing `Main` does (`AgentStartup`, before any window, file, icon or listener) is take a named mutex, `Local\DigitalLifeAnalyzer.Agent.<your user SID>`. The name depends only on who is logged in and which Windows session: not on the data folder, the working directory, the build mode or any test setting. Two copies started by the same user, from anywhere, ask for the same name, so the second one gets "taken" and **exits silently**, having created no icon, no window, no listener and no file. Two different users, or two sessions, have different names and do not block each other.
 2. **The guard cannot be lost.** It is held in a static field for the life of the process (so the garbage collector can never release it) and is freed when the program ends. Windows frees the name even if the process is killed.
 3. **One icon per process.** The Windows icon is created only inside `Show()`, and only if no other tray in this process owns the process's single icon. A second request does nothing. `AgentHost` also never creates a second tray, and only after consent.
-4. **The icon is removed on every way out:** Quit, Windows logoff or shutdown (`SessionEnding`), an unhandled exception, normal application exit and process exit. They all call the same idempotent `Stop`.
+4. **The icon is removed on every way out:** Windows logoff or shutdown (`SessionEnding`), Ctrl+C under `dotnet run`, an unhandled exception, normal application exit and process exit. They all call the same idempotent `Stop`.
 5. **One line in `agent.log`** (written only after consent) says `Agent started. Process id N. Single-instance guard acquired: yes.` so you can check later which process ran. A refused copy writes nothing.
 
-**What no code can prevent:** a **force-ended agent** (Task Manager, a crash that skips cleanup, a killed debugger) always leaves a **ghost icon** in the tray until the mouse passes over it, because Windows only notices the icon is dead when it tries to use it. Testers should always use **Quit** from the tray menu. To clear ghosts, hover over them, or restart Explorer (Task Manager, Windows Explorer, Restart). The agent itself keeps its icon if Explorer restarts: the WinForms notification icon re-adds itself when Windows broadcasts that the taskbar was re-created (not confirmed on a real PC yet).
+**What no code can prevent:** a **force-ended agent** (Task Manager, a crash that skips cleanup, a killed debugger) always leaves a **ghost icon** in the tray until the mouse passes over it, because Windows only notices the icon is dead when it tries to use it. Testers should end a development run with **Ctrl+C** in its terminal. To clear ghosts, hover over them, or restart Explorer (Task Manager, Windows Explorer, Restart). The agent itself keeps its icon if Explorer restarts: the WinForms notification icon re-adds itself when Windows broadcasts that the taskbar was re-created (not confirmed on a real PC yet).
 
 ## Local status endpoint (status only)
 
@@ -63,12 +69,12 @@ GET http://127.0.0.1:49721/status
 -> {"consented":true,"trackingEnabled":true,"consentVersion":1}
 ```
 
-- **Never before consent.** Nothing listens until the consent gate says yes (it is created by `AgentHost`, not at start-up). Quit closes the port.
+- **Never before consent.** Nothing listens until the consent gate says yes (it is created by `AgentHost`, not at start-up). Ending the program closes the port.
 - **This PC only.** It binds to `127.0.0.1` (a plain loopback socket), so other computers cannot reach it.
 - **Fixed routes only** (`/status`, `POST /events`, the five report routes, and the dashboard files). Any other path or method, a wrong `Host` header, a malformed or repeated header, or an oversized request gets `403` (or a hang-up).
 - **Origin allowlist.** Only a request whose `Origin` is exactly `chrome-extension://<id>` (Chrome and Edge) or `moz-extension://<uuid>` **and** whose ID is in the allowlist gets `200`. Web pages (`https://...`, `http://localhost`, `null`) and requests with no Origin get `403`. CORS headers (`Access-Control-Allow-Origin`) are sent **only** to an allowed origin, and only echo that origin.
 - **Extensions that send no Origin.** Tested in Edge: a `GET` from an extension that has the host permission carries **no `Origin` header** (the browser treats it like a same-origin request). Such a request is answered with `200` only if it has **no Origin** and an `X-DLA-Extension-Id` header whose value is an allowlisted ID, and the answer has no CORS header. A request that has an Origin is judged by the Origin alone (a good ID header does not rescue a bad Origin). A web page cannot send a custom header without a CORS preflight, and the preflight (`OPTIONS`) gets `403`. Like the Origin, the ID header is self-declared, so it keeps web pages out but not a program on this PC.
-- **`consented` is `false` while tracking is paused** (tray: Tracking OFF), and also without consent, so an extension that follows it stays silent. `trackingEnabled` is never `true` without consent. `consentVersion` is `0` without consent.
+- **`consented` is `false` while tracking is stopped** (with a code), and also without consent, so an extension that follows it stays silent. `trackingEnabled` is never `true` without consent. `consentVersion` is `0` without consent.
 - **If the port is taken**, the agent logs one line and keeps running (tray works, extension sees "agent unreachable" and records nothing).
 - The port is the constant `AgentLinkConfig.DefaultPort` (49721) in `Link/AgentLinkConfig.cs`, the one place for the port and the allowlist. The link sits behind the `IAgentLink` interface so it can be swapped for Native Messaging later.
 
@@ -156,15 +162,15 @@ dotnet run --project Dla.Agent
 ```
 
 - `dotnet test` runs the automatic tests. They use a throwaway folder, never your real `%LocalAppData%`. They never show the tray icon.
-- `dotnet run --project Dla.Agent` opens the real consent window, and after Accept it **leaves a tray icon running until you choose Quit**. **Accepting writes your real consent file.** To try it without touching your real consent, point the program at a temporary folder first (PowerShell):
+- `dotnet run --project Dla.Agent` opens the real consent window, and after Accept it **leaves a tray icon running until you press Ctrl+C** in that terminal. **Accepting writes your real consent file.** To try it without touching your real consent, point the program at a temporary folder first (PowerShell):
 
   ```
   $env:LOCALAPPDATA = "$env:TEMP\dla-try"; New-Item -ItemType Directory $env:LOCALAPPDATA -Force | Out-Null
   dotnet run --project Dla.Agent
   ```
 
-  To start fresh, delete that folder (or just `consent.json`). Always end the agent with **Quit** in the tray menu. Ending it from Task Manager can leave a ghost icon in the tray until you hover over it.
-- Rebuilding fails while the agent is running (the `.exe` is locked). Choose Quit first. To run the tests while the agent is running, build somewhere else: `dotnet test Dla.Agent.sln --artifacts-path .test-build` (the folder holds only `bin` and `obj`, which git ignores; the tests look for `contracts/` above their folder, so keep it inside the repository).
+  To start fresh, delete that folder (or just `consent.json`). End the agent with **Ctrl+C** in its terminal. Ending it from Task Manager can leave a ghost icon in the tray until you hover over it.
+- Rebuilding fails while the agent is running (the `.exe` is locked). End it first (Ctrl+C under `dotnet run`, otherwise Task Manager). To run the tests while the agent is running, build somewhere else: `dotnet test Dla.Agent.sln --artifacts-path .test-build` (the folder holds only `bin` and `obj`, which git ignores; the tests look for `contracts/` above their folder, so keep it inside the repository).
 
 ## How the code is organized
 
@@ -172,17 +178,18 @@ dotnet run --project Dla.Agent
 |---|---|
 | `Program.cs` | Wires the pieces together. A no-console Windows program. First line of defence: `SingleInstance`. |
 | `SingleInstance.cs`, `AgentStartup.cs` | The one guard (named mutex, held in a static field) and the "guard first" start-up step. |
-| `ExitCleanup.cs` | Removes the tray icon on logoff, crash, application exit and process exit. |
-| `AgentLauncher.cs` | The start-up in order: onboarding, then (only with consent) the tray, then run until Quit. |
+| `ExitCleanup.cs` | Removes the tray icon on logoff, Ctrl+C, crash, application exit and process exit. |
+| `AgentLauncher.cs` | The start-up in order: onboarding, then (only with consent) the tray, then run until the session ends. |
 | `OnboardingFlow.cs` | Valid consent, else ask, then save on Accept only. |
 | `Consent/*` | The terms text and version, the strict consent file reader and writer, and the gate. |
 | `Ui/ConsentForm.cs` | The consent window. It only reports the decision; it saves nothing. |
 | `AgentHost.cs` | Starts the tray and the status link only if the consent gate says yes (it checks again itself). |
 | `Link/*` | The status endpoint: `LocalStatusLink` (loopback socket, request check), `AgentLinkConfig` (port and allowlist), `AgentStatus` (the JSON), `IAgentLink`. |
-| `AgentApplicationContext.cs` | The tray-only lifecycle: no window, ends when Quit is chosen. It refuses to exist unless the host started. |
+| `AgentApplicationContext.cs` | The tray-only lifecycle: no window, ends at sign-out, shutdown or Ctrl+C. It refuses to exist unless the host started. |
 | `Tray/TrayController.cs`, `TrayIconFactory.cs` | The tray icon, its menu and the placeholder icon drawn in code. |
 | `Dashboard/*` | `IDashboard` and `LocalDashboard` (can the dashboard be opened now: link up and `ui\index.html` there), `IBrowserLauncher` and `BrowserLauncher` (the one place that starts another program: it opens only `http://127.0.0.1:<port>/` in the default browser, and only after a click), `StaticFiles` and `StaticResponse` (gives out `ui\index.html` and `ui\assets\<name>` for exact `GET` targets only, never decodes the request text, uses it only as a key into a fresh listing, skips links, adds the token meta tag to the page; `LocalStatusLink` asks it after the UI-token branch and before the extension checks). |
-| `AgentState.cs` | The agent's "tracking enabled" value (the pause state). Not consent. |
+| `AgentState.cs` | Whether tracking is on or stopped. Only `Switch/TrackingSwitch.cs` changes it. Not consent. |
+| `Switch/TrackingSwitch.cs` | Checks the server's signed receipt, keeps the newest one, and switches tracking on or off. |
 | `AgentLog.cs` | The small status log, written only after consent. |
 
 ## What comes later

@@ -38,7 +38,7 @@ That list is a **first version for the team to review**, not a finished list.
 
 ### What happens to a period when recording stops
 
-If the agent says "paused" or "no consent" at the next tab event, the **unfinished period is dropped** (we cannot know when the pause happened). Events already finished are kept, unless the agent says no consent is on record at all (`consentVersion` 0), which clears them. A tab switch of under a second still becomes a 0-second event.
+If the agent says it is stopped or has no consent at the next tab event, the **unfinished period is dropped** (we cannot know when the stop happened). Events already finished are kept, unless the agent says no consent is on record at all (`consentVersion` 0), which clears them. A tab switch of under a second still becomes a 0-second event.
 
 ### Known limitation: the service worker can be stopped
 
@@ -123,7 +123,7 @@ What was wrong: the extension's sender got stuck on its first (empty) run at bro
 Also: leaving for another app now sends the finished page after 3 seconds, and an event the agent permanently rejects (400) no longer blocks the ones behind it.
 
 Steps (no automation is run for you; do these yourself):
-1. Close the old agent (tray icon > Quit). Build and start the agent again: `dotnet run --project device/agent/Dla.Agent`.
+1. Close the old agent (Ctrl+C in its terminal, or Task Manager). Build and start the agent again: `dotnet run --project device/agent/Dla.Agent`.
 2. Open `chrome://extensions`, press Reload on Digital Life Analyzer. It must say version 0.0.3 and ID facfnlbfamjpolgenifllpjedenekdlb.
 3. Keep the service worker DevTools CLOSED (an open DevTools hides the idle-stop problem).
 4. Visit YouTube, then Google, then GitHub, about 20 seconds each (not more than about 25 seconds without changing tab), then switch to VS Code for 10 seconds.
@@ -142,7 +142,7 @@ If the media changes inside one page (next song, next Short), the period is spli
 The new fields (`media_title`, `artist`, `album`, `media_type`, `playback`, `media_app`) are on branch `contract/media-fields`,
 which still needs Fatima's approval. Events without media are written exactly as before.
 
-1. Quit the agent from the tray, run the rebuilt agent, and reload the extension (0.0.4).
+1. End the running agent, run the rebuilt agent, and reload the extension (0.0.4).
 2. Test A: open "Heartless" by Kanye West on YouTube, play 30 s, switch tab. The line has `media_title`, `artist`, `playback: "playing"`.
 3. Test B: a normal YouTube video for 30 s.
 4. Test C: open YouTube Shorts and swipe 3 Shorts in the same tab. Expect one event per Short (urls stay `/shorts/*`, ids never stored).

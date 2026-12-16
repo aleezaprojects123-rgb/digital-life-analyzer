@@ -6,12 +6,12 @@ namespace Dla.Agent.Gaps;
 /// <summary>What the local link hands a heartbeat to.</summary>
 public interface IHeartbeatSink
 {
-    /// <summary>The extension in one browser says it is there, and whether website recording is stopped.</summary>
-    void Heartbeat(string browser, bool stopped);
+    /// <summary>The extension in one browser says it is there.</summary>
+    void Heartbeat(string browser);
 }
 
 /// <summary>
-/// Notices when tracking is off and records it: stopped with a code, paused or quit from the tray, or the extension not
+/// Notices when tracking is off and records it: stopped with a code, the program ending unexpectedly, or the extension not
 /// answering while its browser is open (disabled or removed). It only records; it never turns anything on or off.
 ///
 /// It looks at one thing about other programs: whether Chrome or Edge has a window open, and only for a browser whose
@@ -48,7 +48,6 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
     private DateTimeOffset? _lastTick;
     private DateTimeOffset _lastPrune = DateTimeOffset.MinValue;
     private System.Threading.Timer? _timer;
-    private bool _quit;
     private bool _crashed;
     private bool _disposed;
 
@@ -73,24 +72,17 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
             var now = _clock();
             var lastAlive = _store.Time(AliveMark);
             var exit = _store.Mark(ExitMark);
-            if (exit == "quit")
-            {
-                _store.EndAll(lastAlive ?? now, except: GapReason.AppQuit);
-                _store.End(GapReason.AppQuit, "", now);
-            }
-            else
-            {
-                _store.EndAll(lastAlive ?? now);
-                // Ended without a goodbye, and the PC has not been restarted since: it was closed by force or crashed.
-                if (exit == "" && lastAlive is { } seen && seen > now - _uptime() && now - seen > SilentAfter && _hasConsent())
-                    _store.Add(GapReason.AppStopped, "", seen, now);
-            }
+            _store.EndAll(lastAlive ?? now, except: GapReason.AppQuit);
+            _store.End(GapReason.AppQuit, "", now);   // left open by an older version's Quit: it ends now
+            // Ended without a goodbye, and the PC has not been restarted since: it was closed by force or crashed.
+            if (exit == "" && lastAlive is { } seen && seen > now - _uptime() && now - seen > SilentAfter && _hasConsent())
+                _store.Add(GapReason.AppStopped, "", seen, now);
             _store.SetMark(ExitMark, "");
             _store.SetTime(AliveMark, now);
             foreach (var browser in (_store.Mark(BrowsersMark) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
                 if (Browsers.Contains(browser)) _known.Add(browser);
             _state.Changed += OnTrackingChanged;
-            if (!_state.TrackingEnabled && _hasConsent()) _store.Begin(GapReason.Paused, "", now);
+            if (!_state.TrackingEnabled && _hasConsent()) _store.Begin(GapReason.Stopped, "", now);
             if (timer) _timer = new System.Threading.Timer(_ => SafeTick(), null, TickEvery, TickEvery);
         }
     }
@@ -99,27 +91,28 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || _quit) return;
+            if (_disposed) return;
             var now = _clock();
             if (!_state.TrackingEnabled)
             {
-                if (_hasConsent()) _store.Begin(GapReason.Paused, "", now);
+                // One gap for the whole PC. A silent extension adds nothing while everything is stopped.
+                foreach (var browser in _known) _store.End(GapReason.ExtensionSilent, browser, now);
+                _openSince.Clear();
+                if (_hasConsent()) _store.Begin(GapReason.Stopped, "", now);
             }
-            else _store.End(GapReason.Paused, "", now);
+            else _store.End(GapReason.Stopped, "", now);
         }
     }
 
-    public void Heartbeat(string browser, bool stopped)
+    public void Heartbeat(string browser)
     {
         lock (_gate)
         {
-            if (_disposed || _quit || !Browsers.Contains(browser) || !_hasConsent()) return;
+            if (_disposed || !Browsers.Contains(browser) || !_hasConsent()) return;
             var now = _clock();
             if (_known.Add(browser)) _store.SetMark(BrowsersMark, string.Join(',', _known));
             _lastBeat[browser] = now;
             _store.End(GapReason.ExtensionSilent, browser, now);
-            if (stopped) _store.Begin(GapReason.Stopped, browser, now);
-            else _store.End(GapReason.Stopped, browser, now);
         }
     }
 
@@ -127,7 +120,7 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || _quit) return;
+            if (_disposed) return;
             var now = _clock();
             var slept = _lastTick is { } last && now - last > SleptAfter;
             _lastTick = now;
@@ -142,6 +135,7 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
                 _store.Prune(now);
                 _lastPrune = now;
             }
+            if (!_state.TrackingEnabled) return;   // stopped: already one gap
             foreach (var browser in _known)
             {
                 var beat = _lastBeat.TryGetValue(browser, out var b) ? b : (DateTimeOffset?)null;
@@ -149,30 +143,13 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
                 {
                     _openSince.Remove(browser);
                     _store.End(GapReason.ExtensionSilent, browser, now);
-                    if (beat is null || now - beat > SilentAfter) _store.End(GapReason.Stopped, browser, beat ?? now);
                     continue;
                 }
                 if (!_openSince.TryGetValue(browser, out var openSince) || slept) _openSince[browser] = openSince = now;
                 var quietSince = beat is { } heard && heard > openSince ? heard : openSince;
                 if (now - quietSince <= SilentAfter) continue;
-                _store.End(GapReason.Stopped, browser, beat ?? quietSince);
                 _store.Begin(GapReason.ExtensionSilent, browser, quietSince);
             }
-        }
-    }
-
-    /// <summary>The user chose Quit in the tray: tracking is off from now until the program starts again.</summary>
-    public void NoteQuit()
-    {
-        lock (_gate)
-        {
-            if (_disposed || _quit || !_hasConsent()) return;
-            _quit = true;
-            var now = _clock();
-            _store.EndAll(now);
-            _store.Begin(GapReason.AppQuit, "", now);
-            _store.SetMark(ExitMark, "quit");
-            _store.SetTime(AliveMark, now);
         }
     }
 
@@ -181,7 +158,7 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || _quit) return;
+            if (_disposed) return;
             _crashed = true;
             _store.SetTime(AliveMark, _clock());
         }
@@ -207,7 +184,7 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
         return found;
     }
 
-    /// <summary>A normal end (logoff, shutdown, or after Quit). It also closes the store.</summary>
+    /// <summary>A normal end (sign-out, shutdown, or Ctrl+C in a development terminal). It also closes the store.</summary>
     public void Dispose()
     {
         System.Threading.Timer? timer;
@@ -217,7 +194,7 @@ public sealed class TrackingGapMonitor : IHeartbeatSink, IDisposable
             timer = _timer;
             _timer = null;
             _state.Changed -= OnTrackingChanged;
-            if (!_quit && !_crashed)
+            if (!_crashed)
             {
                 var now = _clock();
                 _store.EndAll(now);

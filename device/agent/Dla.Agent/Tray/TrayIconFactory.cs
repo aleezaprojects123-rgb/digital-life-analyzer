@@ -6,7 +6,7 @@ namespace Dla.Agent.Tray;
 
 /// <summary>
 /// Draws the placeholder tray icon in code, so no image file and no download is needed.
-/// A blue circle with a white ring while tracking is ON, grey while it is OFF (paused).
+/// A blue circle with a white ring while tracking is ON, grey while it is stopped.
 /// </summary>
 internal static class TrayIconFactory
 {
