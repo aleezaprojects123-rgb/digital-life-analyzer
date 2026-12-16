@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:dla:contracts:tracking-gap.schema.json",
   "title": "DLA tracking gap (Contract 5)",
-  "description": "PENDING APPROVAL by both Aleeza and Fatima. One stretch of time in which tracking was off, as the Windows agent puts it in the trackingGaps list of its report answers. It holds no activity: no website, title, program or screen content. Kept 30 days on the PC, never synced.",
+  "description": "One stretch of time in which tracking was off, as the Windows agent puts it in the trackingGaps list of its report answers. It holds no activity: no website, title, program or screen content. Kept 30 days on the PC, never synced.",
   "type": "object",
   "additionalProperties": false,
   "required": ["start", "end", "reason", "browser"],

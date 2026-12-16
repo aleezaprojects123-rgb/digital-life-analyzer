@@ -1,7 +1,5 @@
 # Contract 1: Event schema (version 1)
 
-> **PENDING APPROVAL (13 Dec 2026):** the section "Stop/Start lock and tracking gaps" and the other lines dated 13 Dec 2026 need the approval of both Aleeza and Fatima.
-
 Status: **revised to add screen capture; approved by both Fatima and Aleeza on 2026-12-11** (this is a shared file: any change needs approval from both Aleeza and Fatima).
 The machine-readable version is [event.schema.json](event.schema.json). If the two ever disagree, fix them together.
 

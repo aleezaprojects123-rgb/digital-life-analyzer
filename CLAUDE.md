@@ -1,7 +1,5 @@
 # Digital Life Analyzer: project rules
 
-> **PENDING APPROVAL (13 Dec 2026):** the changes about the emailed-code lock and tracking gaps need the approval of both Aleeza and Fatima before they are pushed.
-
 University team project (Windows only). Two people: Aleeza owns `device/`, Fatima owns `cloud/`. `contracts/` is shared and needs both approvals.
 
 ## What we are building
