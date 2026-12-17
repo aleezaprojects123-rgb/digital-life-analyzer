@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The logo, also embedded so the tray icons can be built from it. -->
+    <EmbeddedResource Include="dla-logo.ico" LogicalName="dla-logo.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Dla.Agent.Tests" />
   </ItemGroup>
 
