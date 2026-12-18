@@ -4,7 +4,7 @@
 
 Tracking is on from installation (and records nothing until the Windows app reports consent). **Stop** and **Start** in the popup switch website recording and the Windows app's screenshots, and each needs a 6-digit code emailed to the account you sign in to (extension options page). Signing out needs a code too. If the server cannot be reached, tracking cannot be stopped or started. There is one switch per account, so every browser signed in to it follows. Every 30 seconds the extension asks the server for the switch and hands its signed receipt to the agent (`POST /extension-state`), which checks the signature.
 
-To try it you need the backend running on `http://127.0.0.1:8000` with `alembic upgrade head` applied, SMTP settings in its `.env` (see `cloud/backend/README.md`) and an account (`http://127.0.0.1:8000/docs`).
+The extension uses the live server at `https://dla-backend-26v5.onrender.com`, so to try it you need an account there (`https://dla-backend-26v5.onrender.com/docs`). The server needs its own email settings to send codes (see `cloud/backend/README.md`), and the Windows app must have the public half of the server's signing key. A sleeping free server can take longer than the extension waits (15 seconds); try again. To use a backend on this PC instead, change `API_BASE` in `backend-client.js` and the matching `host_permissions` line in `manifest.json`.
 
 ## Current state: active-tab logging (F1), only after consent
 
@@ -46,7 +46,7 @@ Chrome and Edge stop an idle MV3 service worker after about 30 seconds without e
 
 ## Permissions (and why)
 
-See [PERMISSIONS.md](PERMISSIONS.md). In short: `tabs` (to read the active tab's URL and title), `storage` (the lock's state), `alarms` (the heartbeat) and two host permissions on this PC, for the agent and the sign-in server.
+See [PERMISSIONS.md](PERMISSIONS.md). In short: `tabs` (to read the active tab's URL and title), `storage` (the lock's state), `alarms` (the heartbeat) and two host permissions: one for the agent on this PC and one for the sign-in server.
 
 ## For developers only
 
@@ -105,7 +105,7 @@ See the manual test steps in the Day 2 report, or `device/DAY2-TEST-CHECKLIST.md
 
 | File | Purpose |
 |---|---|
-| `manifest.json` | Manifest V3: `tabs` permission, the one local host permission, the development `key`, module service worker, not allowed in private windows. |
+| `manifest.json` | Manifest V3: `tabs` permission, the two host permissions (the agent on this PC and the live server), the development `key`, module service worker, not allowed in private windows. |
 | `background.js` | The service worker. Connects tab and window events to the logger. |
 | `tab-logger.js` | The logic: one open period, closes into one Contract 1 event. No browser calls, so it is testable in Node. |
 | `agent-status.js` | Calls to the agent: status (10 second cache), events and the heartbeat. |

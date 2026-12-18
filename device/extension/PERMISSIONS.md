@@ -22,9 +22,9 @@ Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension 
 
 **Used for:** one alarm every 30 seconds that sends the heartbeat below, so the Windows app can show when tracking was off.
 
-## Host permission: `http://127.0.0.1:8000/*`
+## Host permission: `https://dla-backend-26v5.onrender.com/*`
 
-**Used for:** signing in, asking for and checking the emailed Start/Stop codes, and every 30 seconds asking whether the account's switch is on or off. Sends the email address and password (sign-in only), the installation id and the code. No website or activity data. This is a development address: a store build needs the real HTTPS server address here and in `backend-client.js`.
+**Used for:** signing in, asking for and checking the emailed Start/Stop codes, and every 30 seconds asking whether the account's switch is on or off. Sends the email address and password (sign-in only), the installation id and the code. No website or activity data. This is the project's own server, reached only over HTTPS. The same address is in `backend-client.js`.
 
 ## Host permission: `http://127.0.0.1:49721/*`
 

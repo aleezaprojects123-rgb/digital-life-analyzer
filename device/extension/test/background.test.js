@@ -7,6 +7,7 @@
 // What this cannot prove: how a real Chrome or Edge behaves. That stays a manual check (DAY2-TEST-CHECKLIST.md).
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { API_BASE } from "../backend-client.js";
 
 const EXT_ID = "abcdefghijklmnopabcdefghijklmnop";
 const POPUP_URL = `chrome-extension://${EXT_ID}/popup.html`;
@@ -92,7 +93,7 @@ async function load(windows, { recording = true, saved = {}, server } = {}) {
   };
   const posted = [];
   globalThis.fetch = async (url, init) => {
-    if (url.startsWith("http://127.0.0.1:8000/")) return server(url, init); // the lock's server
+    if (url.startsWith(`${API_BASE}/`)) return server(url, init); // the lock's server
     if (url.endsWith("/extension-state")) {
       beats.push(JSON.parse(init.body));
       return { ok: true, status: 200, json: async () => ({ ok: true }) };

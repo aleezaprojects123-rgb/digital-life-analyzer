@@ -161,10 +161,10 @@ test("createEventSender holds queue when offline and clears when noConsent is tr
 
 const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
 
-test("manifest: only tabs, storage and alarms, and only the agent's and the server's local addresses", () => {
+test("manifest: only tabs, storage and alarms, and only the local agent's address and the live server's", () => {
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ["tabs", "storage", "alarms"]);
-  assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:49721/*", "http://127.0.0.1:8000/*"]);
+  assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:49721/*", "https://dla-backend-26v5.onrender.com/*"]);
   assert.equal(manifest.incognito, "not_allowed");
   assert.deepEqual(manifest.background, { service_worker: "background.js", type: "module" });
   for (const absent of ["content_scripts", "optional_permissions", "optional_host_permissions", "externally_connectable", "web_accessible_resources", "commands", "chrome_url_overrides"])

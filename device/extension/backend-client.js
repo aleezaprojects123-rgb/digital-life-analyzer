@@ -1,7 +1,7 @@
 // Talks to the Digital Life Analyzer server, ONLY for the Start/Stop lock: sign in, ask for a code by email, check a code.
 // Nothing about websites, tabs or time is ever sent here. Nothing here is logged.
 
-export const API_BASE = "http://127.0.0.1:8000/api/v1/tracking"; // development: the server runs on this PC (see manifest.json)
+export const API_BASE = "https://dla-backend-26v5.onrender.com/api/v1/tracking"; // the live server (also named in manifest.json host_permissions)
 const TIMEOUT_MS = 15_000; // the server is sending an email while we wait
 
 export function createBackendClient({ fetchFn = (...a) => fetch(...a), base = API_BASE } = {}) {

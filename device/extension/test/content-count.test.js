@@ -358,9 +358,9 @@ test("other platforms keep their classification: YouTube home, Facebook feed, Ti
   assert.equal((await types("https://example.com/")).activity_type, "webpage");
 });
 
-test("no content script: the manifest asks only for tabs, storage, alarms and the two local addresses", () => {
+test("no content script: the manifest asks only for tabs, storage, alarms, the local agent's address and the live server's", () => {
   const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
   assert.deepEqual(manifest.permissions, ["tabs", "storage", "alarms"]);
-  assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:49721/*", "http://127.0.0.1:8000/*"]);
+  assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:49721/*", "https://dla-backend-26v5.onrender.com/*"]);
   for (const absent of ["content_scripts", "optional_permissions", "optional_host_permissions", "web_accessible_resources", "externally_connectable"]) assert.equal(absent in manifest, false, absent);
 });
