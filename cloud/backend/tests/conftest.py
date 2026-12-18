@@ -95,7 +95,7 @@ def build_client(
     app.dependency_overrides[get_session] = test_session
     app.dependency_overrides[get_settings] = lambda: Settings(
         _env_file=None, jwt_secret=jwt_secret, encryption_key=encryption_key, tracking_signing_key=signing_key,
-        smtp_host="", smtp_from="",  # never a real mail server in a test, whatever is set on this PC
+        smtp_host="", smtp_from="", brevo_api_key="",  # never a real mail server or key in a test, whatever is set on this PC
     )
     return TestClient(app)
 

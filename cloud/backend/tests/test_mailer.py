@@ -109,3 +109,118 @@ def test_the_real_mailer_is_used_only_when_a_server_and_a_sender_are_set():
     assert isinstance(get_mailer(settings(smtp_host="")), LogMailer)
     assert isinstance(get_mailer(settings(smtp_from="  ")), LogMailer)
     assert not LogMailer.can_send_codes and SmtpMailer.can_send_codes
+
+
+# ---- Brevo over HTTPS: the HTTP call is replaced, so nothing is sent and no network or real key is used ----
+
+import http.client
+import json
+import urllib.error
+
+from app.mailer import BREVO_URL, BrevoMailer
+
+
+class FakePost:
+    calls = []
+    error = None
+
+    def __call__(self, url, headers, payload):
+        if FakePost.error:
+            raise FakePost.error
+        FakePost.calls.append((url, headers, payload))
+
+
+@pytest.fixture
+def post(monkeypatch):
+    FakePost.calls = []
+    FakePost.error = None
+    monkeypatch.setattr(mailer, "_post_json", FakePost())
+    return FakePost
+
+
+def brevo_settings(**values) -> Settings:
+    return settings(brevo_api_key="made-up-brevo-key", **values)
+
+
+def test_a_code_goes_to_brevos_https_address_with_the_key_in_the_api_key_header(post):
+    BrevoMailer(brevo_settings()).send_tracking_code("ali@example.com", "042137", "stop", 10)
+    (url, headers, payload), = post.calls
+    assert url == BREVO_URL == "https://api.brevo.com/v3/smtp/email"
+    assert headers["api-key"] == "made-up-brevo-key" and headers["content-type"] == "application/json"
+    assert payload["sender"] == {"email": "dla@example.com"} and payload["to"] == [{"email": "ali@example.com"}]
+    assert "042137" in payload["textContent"] and "STOP website recording" in payload["textContent"]
+    assert "042137" not in payload["subject"]  # subjects show on lock screens
+    json.dumps(payload)  # it can be sent as JSON
+
+
+def test_a_sender_with_a_name_is_split_into_name_and_address(post):
+    BrevoMailer(brevo_settings(smtp_from="Digital Life Analyzer <dla@example.com>")).send_password_reset(
+        "ali@example.com", "http://localhost:5173/reset-password#token=abc", 30)
+    (_, _, payload), = post.calls
+    assert payload["sender"] == {"email": "dla@example.com", "name": "Digital Life Analyzer"}
+    assert "#token=abc" in payload["textContent"]
+
+
+@pytest.mark.parametrize("failure", [
+    urllib.error.HTTPError(BREVO_URL, 401, "key MADE-UP-SECRET rejected", {}, None),
+    urllib.error.URLError("could not connect"),
+    TimeoutError("slow"),
+    http.client.IncompleteRead(b"042137"),
+    ValueError("bad header made-up-brevo-key"),
+])
+def test_a_failure_says_only_what_kind_it_was(post, failure):
+    post.error = failure
+    with pytest.raises(MailError) as error:
+        BrevoMailer(brevo_settings()).send_tracking_code("ali@example.com", "042137", "stop", 10)
+    assert str(error.value) == type(failure).__name__
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+    for secret in ("042137", "made-up-brevo-key", "MADE-UP-SECRET"):
+        assert secret not in str(error.value)
+
+
+def test_a_redirect_is_never_followed_so_the_key_stays_with_brevo():
+    handler = mailer._NoRedirect()
+    assert handler.redirect_request(None, None, 302, "Found", {}, "http://evil.example/") is None
+
+
+def test_the_post_uses_a_no_redirect_https_opener_with_a_timeout(monkeypatch):
+    seen = {}
+
+    class Opened:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *error):
+            pass
+
+        def read(self):
+            return b"{}"
+
+    class Opener:
+        def open(self, request, timeout=None):
+            seen.update(url=request.full_url, method=request.get_method(), timeout=timeout, key=request.get_header("Api-key"))
+            return Opened()
+
+    def build_opener(*handlers):
+        seen["handlers"] = [type(h).__name__ if not isinstance(h, type) else h.__name__ for h in handlers]
+        return Opener()
+
+    monkeypatch.setattr(mailer.urllib.request, "build_opener", build_opener)
+    mailer._post_json(BREVO_URL, {"api-key": "made-up-brevo-key"}, {"a": 1})
+    assert seen["url"].startswith("https://") and seen["method"] == "POST" and seen["timeout"] == mailer.HTTP_TIMEOUT_SECONDS
+    assert seen["key"] == "made-up-brevo-key" and "_NoRedirect" in seen["handlers"] and "HTTPSHandler" in seen["handlers"]
+
+
+def test_brevo_is_used_only_when_a_key_and_a_sender_are_set_and_otherwise_nothing_changes():
+    assert isinstance(get_mailer(brevo_settings()), BrevoMailer)
+    assert isinstance(get_mailer(brevo_settings(smtp_host="")), BrevoMailer)  # no SMTP server needed
+    assert isinstance(get_mailer(settings()), SmtpMailer)                       # no key: SMTP as before
+    assert isinstance(get_mailer(settings(brevo_api_key="   ")), SmtpMailer)    # an empty key counts as unset
+    assert isinstance(get_mailer(brevo_settings(smtp_from="")), LogMailer)      # no sender: the mock, as before
+    assert isinstance(get_mailer(settings(smtp_host="", brevo_api_key="")), LogMailer)
+    assert BrevoMailer.can_send_codes
+
+
+def test_an_empty_or_missing_brevo_key_does_not_stop_the_settings_from_loading():
+    assert Settings(_env_file=None).brevo_api_key == ""
+    assert Settings(_env_file=None, brevo_api_key="").brevo_api_key == ""

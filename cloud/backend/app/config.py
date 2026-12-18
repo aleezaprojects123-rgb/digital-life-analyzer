@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    # Optional: send email over HTTPS through Brevo's API instead of SMTP (app/mailer.py). Empty = use SMTP as before.
+    # The sender is SMTP_FROM, which must be an address Brevo has verified.
+    brevo_api_key: str = ""
     # Web addresses allowed to call the API from a browser, separated by commas.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 

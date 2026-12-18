@@ -1,20 +1,26 @@
 """Sending email.
 
-Two mailers share one interface:
+Three mailers share one interface:
 
 * `SmtpMailer` really sends, through the SMTP server named in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
   `SMTP_PASSWORD`, `SMTP_FROM`). It is used as soon as `SMTP_HOST` and `SMTP_FROM` are set.
+* `BrevoMailer` sends the same messages over HTTPS through Brevo's transactional email API. It is used when
+  `BREVO_API_KEY` and `SMTP_FROM` are set, and takes the place of SMTP. (Some hosts block the SMTP ports.)
 * `LogMailer` is the development stand-in used without SMTP settings. It prints the password reset link in the server
   log. It NEVER prints a tracking code and can not send one: a code that shows up in a log is not a second factor.
 
 Nothing here logs a code, a password or a server answer that could hold one.
 """
 
+import http.client
+import json
 import logging
 import smtplib
 import ssl
 import sys
+import urllib.request
 from email.message import EmailMessage
+from email.utils import parseaddr
 from typing import Protocol
 
 from fastapi import Depends
@@ -24,6 +30,8 @@ from .config import Settings, get_settings
 log = logging.getLogger("dla.mailer")
 
 SMTP_TIMEOUT_SECONDS = 10
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+HTTP_TIMEOUT_SECONDS = 10
 SSL_PORT = 465  # this port speaks TLS from the first byte; every other port must upgrade with STARTTLS
 
 # What the person asked for, in the words of the email.
@@ -127,8 +135,43 @@ class SmtpMailer:
             raise MailError(type(error).__name__) from None
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an error: the API key must only ever go to the address above."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _post_json(url: str, headers: dict[str, str], payload: dict) -> None:
+    """POST over HTTPS (certificate and name are checked). Raises on any failure. The tests replace this."""
+    request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()), _NoRedirect)
+    with opener.open(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+        response.read()
+
+
+class BrevoMailer(SmtpMailer):
+    """Same messages as SmtpMailer, sent over HTTPS through Brevo. Only the sending differs."""
+
+    def __init__(self, settings: Settings):
+        self._api_key = settings.brevo_api_key.strip()
+        name, address = parseaddr(settings.smtp_from.strip())  # "Name <a@b.c>" or just "a@b.c"
+        self._sender = {"email": address, **({"name": name} if name else {})}
+
+    def _send(self, to: str, subject: str, body: str) -> None:
+        headers = {"api-key": self._api_key, "accept": "application/json", "content-type": "application/json"}
+        payload = {"sender": self._sender, "to": [{"email": to}], "subject": subject, "textContent": body}
+        try:
+            _post_json(BREVO_URL, headers, payload)
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            # The kind of failure only: the answer and the request can hold the code and the key.
+            raise MailError(type(error).__name__) from None
+
+
 def get_mailer(settings: Settings = Depends(get_settings)) -> Mailer:
     """FastAPI dependency. The tests replace it with one that records the message."""
+    if settings.brevo_api_key.strip() and settings.smtp_from.strip():
+        return BrevoMailer(settings)
     if settings.smtp_host.strip() and settings.smtp_from.strip():
         return SmtpMailer(settings)
     return LogMailer()
