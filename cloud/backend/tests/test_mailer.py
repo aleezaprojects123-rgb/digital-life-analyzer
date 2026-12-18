@@ -114,6 +114,7 @@ def test_the_real_mailer_is_used_only_when_a_server_and_a_sender_are_set():
 # ---- Brevo over HTTPS: the HTTP call is replaced, so nothing is sent and no network or real key is used ----
 
 import http.client
+import io
 import json
 import urllib.error
 
@@ -224,3 +225,33 @@ def test_brevo_is_used_only_when_a_key_and_a_sender_are_set_and_otherwise_nothin
 def test_an_empty_or_missing_brevo_key_does_not_stop_the_settings_from_loading():
     assert Settings(_env_file=None).brevo_api_key == ""
     assert Settings(_env_file=None, brevo_api_key="").brevo_api_key == ""
+
+
+@pytest.mark.parametrize("status, provider_code, provider_message", [
+    (401, "unauthorized", "Key not found"),
+    (403, "permission_denied", "Sender is not allowed"),
+])
+def test_a_refusal_logs_the_status_and_brevos_reason_but_nothing_private(post, caplog, status, provider_code,
+                                                                         provider_message):
+    # A provider that repeats everything it was sent: the key, the recipient and the code.
+    echoed = f"{provider_message}. made-up-brevo-key ALI@example.com other@example.org 042137\nforged line " + "x" * 400
+    body = json.dumps({"code": provider_code, "message": echoed}).encode()
+    post.error = urllib.error.HTTPError(BREVO_URL, status, "reason", {}, io.BytesIO(body))
+    with pytest.raises(MailError) as error:
+        BrevoMailer(brevo_settings()).send_tracking_code("ali@example.com", "042137", "stop", 10)
+    assert str(error.value) == "HTTPError"  # callers see what they saw before
+    (record,) = [r for r in caplog.records if r.name == "dla.mailer"]
+    line = record.getMessage()
+    assert f"HTTP {status}" in line and provider_code in line and provider_message in line
+    for private in ("made-up-brevo-key", "ali@example.com", "other@example.org", "042137", "api-key"):
+        assert private.lower() not in line.lower()
+    assert "\n" not in line and "x" * 201 not in line and len(record.args[2]) == mailer.MAX_ERROR_TEXT
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>Forbidden 042137</html>", b'["042137"]', b'{"message": 42}'])
+def test_a_refusal_without_a_usable_body_logs_the_status_alone(post, caplog, body):
+    post.error = urllib.error.HTTPError(BREVO_URL, 403, "reason", {}, io.BytesIO(body))
+    with pytest.raises(MailError):
+        BrevoMailer(brevo_settings()).send_tracking_code("ali@example.com", "042137", "stop", 10)
+    (record,) = [r for r in caplog.records if r.name == "dla.mailer"]
+    assert record.getMessage() == "Brevo refused the email: HTTP 403, code='', message=''"

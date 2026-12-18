@@ -9,15 +9,18 @@ Three mailers share one interface:
 * `LogMailer` is the development stand-in used without SMTP settings. It prints the password reset link in the server
   log. It NEVER prints a tracking code and can not send one: a code that shows up in a log is not a second factor.
 
-Nothing here logs a code, a password or a server answer that could hold one.
+Nothing here logs a code, a password or a server answer that could hold one. The one part of an answer that is
+logged is Brevo's error code and message, with addresses, links, long numbers and the API key removed.
 """
 
 import http.client
 import json
 import logging
+import re
 import smtplib
 import ssl
 import sys
+import urllib.error
 import urllib.request
 from email.message import EmailMessage
 from email.utils import parseaddr
@@ -33,6 +36,10 @@ SMTP_TIMEOUT_SECONDS = 10
 BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 HTTP_TIMEOUT_SECONDS = 10
 SSL_PORT = 465  # this port speaks TLS from the first byte; every other port must upgrade with STARTTLS
+MAX_ERROR_BODY_BYTES = 4096
+MAX_ERROR_TEXT = 200  # for each of the provider's "code" and "message"
+# Never logged even if the provider repeats them: email addresses, links, and codes or other long numbers.
+_PRIVATE = re.compile(r"[^\s@<>\"']+@[^\s@<>\"']+|https?://\S+|\d(?:[ -]?\d){5,}")
 
 # What the person asked for, in the words of the email.
 CODE_PURPOSES = {
@@ -150,6 +157,35 @@ def _post_json(url: str, headers: dict[str, str], payload: dict) -> None:
         response.read()
 
 
+def _safe_text(value: object, secrets: tuple[str, ...]) -> str:
+    """One line of the provider's text with anything private removed, then trimmed."""
+    if not isinstance(value, str):
+        return ""
+    for secret in secrets:
+        if secret:
+            value = re.sub(re.escape(secret), "[hidden]", value, flags=re.IGNORECASE)
+    value = _PRIVATE.sub("[hidden]", value)
+    value = "".join(c if c.isprintable() else " " for c in value)  # no extra log lines
+    return " ".join(value.split())[:MAX_ERROR_TEXT]
+
+
+def _log_refusal(error: urllib.error.HTTPError, secrets: tuple[str, ...]) -> None:
+    """Log the HTTP status and, if the answer is JSON with them, the provider's error code and message."""
+    try:
+        body = json.loads(error.read(MAX_ERROR_BODY_BYTES))
+    except Exception:  # no body, not JSON or unreadable: the status alone is logged
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+    _show_in_server_log()
+    log.warning(
+        "Brevo refused the email: HTTP %d, code=%r, message=%r",
+        error.code,
+        _safe_text(body.get("code"), secrets),
+        _safe_text(body.get("message"), secrets),
+    )
+
+
 class BrevoMailer(SmtpMailer):
     """Same messages as SmtpMailer, sent over HTTPS through Brevo. Only the sending differs."""
 
@@ -164,7 +200,9 @@ class BrevoMailer(SmtpMailer):
         try:
             _post_json(BREVO_URL, headers, payload)
         except (OSError, http.client.HTTPException, ValueError) as error:
-            # The kind of failure only: the answer and the request can hold the code and the key.
+            # The caller gets the kind of failure only: the answer and the request can hold the code and the key.
+            if isinstance(error, urllib.error.HTTPError):
+                _log_refusal(error, (self._api_key, to))
             raise MailError(type(error).__name__) from None
 
 
