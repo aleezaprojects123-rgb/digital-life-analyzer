@@ -1,13 +1,15 @@
 // The Start/Stop lock: it changes only after the server accepts an emailed code. Fake storage and a fake server; no browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTrackingLock, LOCK_KEY, OFFLINE_CODE, OFFLINE_SIGN_IN, SIGN_IN_AGAIN } from "../tracking-lock.js";
+import { createTrackingLock, LOCK_KEY, OFFLINE_CODE, OFFLINE_SIGN_IN, SIGN_IN_AGAIN, ACCOUNT_EXISTS, BAD_NEW_ACCOUNT, accountCreated } from "../tracking-lock.js";
 import { createBackendClient, API_BASE } from "../backend-client.js";
 import { describeLock } from "../lock-view.js";
 
 const EMAIL = "ali@example.com"; // made up, like every value here
 const PASSWORD = "test-password-1";
 const CODE = "042137";
+
+const REGISTER_URL = API_BASE.replace(/\/tracking$/, "/auth/register");
 
 /** A small stand-in for the server: it knows one account and one code at a time. */
 function fakeServer() {
@@ -36,6 +38,10 @@ function fakeServer() {
     const body = init.body ? JSON.parse(init.body) : null;
     server.calls.push({ path, body, auth: init.headers.Authorization });
     if (server.offline) throw new TypeError("Failed to fetch");
+    if (url === REGISTER_URL) {
+      server.registerInit = init;
+      return answer(server.registerStatus ?? 201, server.registerStatus ? { detail: "no" } : { id: "1", email: body.email, plan: "free" });
+    }
     if (path === "/sign-in") {
       if (body.email !== EMAIL || body.password !== PASSWORD) return answer(401, { detail: "Incorrect email or password" });
       return answer(200, { device_token: server.token, email: EMAIL, ...current() });
@@ -353,4 +359,68 @@ test("popup: signed out, signed in, waiting for a code, stopped", () => {
   const off = describeLock({ tracking: "off", changedAt: 1, signedIn: true, email: EMAIL, pending: null }, time);
   assert.equal(off.state, "Tracking is OFF since 14:00.");
   assert.deepEqual(off.toggle, { action: "start", label: "Start" });
+});
+
+// ---- creating an account -----------------------------------------------------------------------------------------------
+
+const NEW_PASSWORD = "brand-new-password-1";
+
+test("creating an account does not sign in, saves nothing, and says where the codes go", async () => {
+  const t = setup();
+  const view = await t.lock.handle({ op: "register", email: "  Ali@Example.com ", password: NEW_PASSWORD });
+  assert.equal(view.registered, EMAIL);
+  assert.equal(view.notice, accountCreated(EMAIL));
+  assert.match(view.notice, /codes will be sent to ali@example\.com, so it must be correct/);
+  assert.equal(view.signedIn, false);
+  assert.equal(view.error, undefined);
+  assert.deepEqual(t.stored, {});
+  assert.equal(t.server.calls.length, 1); // no sign-in followed
+});
+
+test("only the email and password are sent, to the auth path, with the same settings as the other calls", async () => {
+  const t = setup();
+  await t.lock.register(EMAIL, NEW_PASSWORD);
+  assert.equal(REGISTER_URL, "https://dla-backend-26v5.onrender.com/api/v1/auth/register");
+  assert.deepEqual(t.server.calls[0].body, { email: EMAIL, password: NEW_PASSWORD });
+  const init = t.server.registerInit;
+  assert.deepEqual([init.method, init.credentials, init.redirect, init.cache], ["POST", "omit", "error", "no-store"]);
+  assert.deepEqual(init.headers, { "Content-Type": "application/json" });
+  assert.ok(init.signal instanceof AbortSignal);
+});
+
+for (const [status, message] of [[409, ACCOUNT_EXISTS], [422, BAD_NEW_ACCOUNT], [500, "Something went wrong on the server. Nothing has changed."], [503, "Something went wrong on the server. Nothing has changed."]]) {
+  test(`creating an account: a ${status} answer is explained and nothing is saved`, async () => {
+    const t = setup();
+    t.server.registerStatus = status;
+    const view = await t.lock.register(EMAIL, NEW_PASSWORD);
+    assert.equal(view.error, message);
+    assert.equal(view.registered, undefined);
+    assert.deepEqual(t.stored, {});
+  });
+}
+
+test("creating an account offline says the server cannot be reached", async () => {
+  const t = setup();
+  t.server.offline = true;
+  assert.equal((await t.lock.register(EMAIL, NEW_PASSWORD)).error, OFFLINE_SIGN_IN);
+  assert.deepEqual(t.stored, {});
+});
+
+test("a browser that belongs to an account sends nothing for another one", async () => {
+  const t = await signedIn();
+  const before = t.server.calls.length;
+  const view = await t.lock.register("someone-else@example.com", NEW_PASSWORD);
+  assert.match(view.error, /Sign out with a code first/);
+  assert.equal(view.email, EMAIL);
+  assert.equal(t.server.calls.length, before);
+});
+
+test("the password of a new account is never stored or returned", async () => {
+  for (const status of [undefined, 409]) {
+    const t = await signedIn();
+    t.server.registerStatus = status;
+    const view = await t.lock.register(EMAIL, NEW_PASSWORD);
+    assert.ok(!JSON.stringify(t.stored).includes(NEW_PASSWORD));
+    assert.ok(!JSON.stringify(view).includes(NEW_PASSWORD));
+  }
 });

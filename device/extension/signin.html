@@ -9,19 +9,24 @@
     input { display: block; width: 100%; box-sizing: border-box; padding: 6px; font-size: 15px; }
     button { margin-top: 16px; }
     #result { margin-top: 12px; }
+    #mode { display: block; }
+    [hidden] { display: none !important; } /* the label rule above would otherwise show hidden rows */
   </style>
 </head>
 <body>
-  <h1>Sign in</h1>
+  <h1 id="title">Sign in</h1>
   <p>Signing in is needed to stop or start tracking (website recording and screenshots): each time, a 6-digit code is emailed to your account.</p>
-  <p>Your email and password are sent to the Digital Life Analyzer server to sign in. The password is not saved in the browser.
+  <p>Your email and password are sent to the Digital Life Analyzer server to sign in or to create your account. The password is not saved in the browser.
      The server keeps whether tracking is on or off for your account. The websites you visit are never sent to it.</p>
   <form id="form">
     <label>Email <input id="email" type="email" autocomplete="username" required></label>
+    <label id="email2-row" hidden>Email again <input id="email2" type="email" autocomplete="off" maxlength="254" disabled required></label>
     <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">Sign in</button>
+    <label id="password2-row" hidden>Password again <input id="password2" type="password" autocomplete="new-password" maxlength="128" disabled required></label>
+    <button id="submit" type="submit">Sign in</button>
   </form>
   <p id="result" role="status"></p>
+  <button id="mode" type="button">Create account</button>
   <script src="signin.js"></script>
 </body>
 </html>

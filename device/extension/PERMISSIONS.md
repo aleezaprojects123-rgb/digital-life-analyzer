@@ -24,13 +24,13 @@ Draft for the Chrome Web Store and Microsoft Edge Add-ons review. The extension 
 
 ## Host permission: `https://dla-backend-26v5.onrender.com/*`
 
-**Used for:** signing in, asking for and checking the emailed Start/Stop codes, and every 30 seconds asking whether the account's switch is on or off. Sends the email address and password (sign-in only), the installation id and the code. No website or activity data. This is the project's own server, reached only over HTTPS. The same address is in `backend-client.js`.
+**Used for:** creating an account, signing in, asking for and checking the emailed Start/Stop codes, and every 30 seconds asking whether the account's switch is on or off. Sends the email address and password (only to create an account or sign in), the installation id and the code. No website or activity data. This is the project's own server, reached only over HTTPS. The same address is in `backend-client.js`.
 
 ## Host permission: `http://127.0.0.1:49721/*`
 
 **Used for:** one read-only request, `GET /status`, to the companion Windows app running on the same PC, to learn whether the user has consented and whether tracking is on, `POST /events` to hand it finished activity events, and `POST /extension-state` (which browser this is, and the server's signed on/off receipt).
 
-**How it is limited:** the address is the user's own computer (loopback), so no data goes to any other server. The status request carries nothing about the user (only the extension's own ID in a header, so the app knows which extension is asking), and the answer is three fields: `consented`, `trackingEnabled`, `consentVersion`. The only other requests are the sign-in and code requests above.
+**How it is limited:** the address is the user's own computer (loopback), so no data goes to any other server. The status request carries nothing about the user (only the extension's own ID in a header, so the app knows which extension is asking), and the answer is three fields: `consented`, `trackingEnabled`, `consentVersion`. The only other requests are the account, sign-in and code requests above.
 
 ## Not requested
 

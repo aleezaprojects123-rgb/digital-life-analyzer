@@ -20,6 +20,9 @@ export const OFFLINE_CODE = "The server cannot be reached, so no code can be che
 export const OFFLINE_SIGN_IN = "The server cannot be reached. Check your connection and try again.";
 export const SIGN_IN_AGAIN = "Please sign in again.";
 const SERVER_TROUBLE = "Something went wrong on the server. Nothing has changed.";
+export const ACCOUNT_EXISTS = "An account with this email already exists. Sign in instead.";
+export const BAD_NEW_ACCOUNT = "Check the email, and use a password of 8 to 128 characters.";
+export const accountCreated = (email) => `Account created. The 6-digit codes will be sent to ${email}, so it must be correct. Now sign in.`;
 
 /** The signed proof in a server answer, or null. */
 function receiptIn(data) {
@@ -175,6 +178,24 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
     });
   }
 
+  /** Makes an account and nothing else: nothing is saved and nobody is signed in. */
+  function register(email, password) {
+    return serial(async () => {
+      const state = await load();
+      const address = String(email ?? "").trim().toLowerCase();
+      if (!address || !password) return toView(state, { error: "Enter your email and password." });
+      if (state.email && state.email !== address) {
+        return toView(state, { error: `This browser belongs to ${state.email}. Sign out with a code first.` });
+      }
+      const answer = await client.register(address, password);
+      if (answer.offline) return toView(state, { error: OFFLINE_SIGN_IN });
+      if (answer.status === 409) return toView(state, { error: ACCOUNT_EXISTS });
+      if (answer.status === 422) return toView(state, { error: BAD_NEW_ACCOUNT });
+      if (answer.status !== 201) return toView(state, { error: SERVER_TROUBLE });
+      return toView(state, { registered: address, notice: accountCreated(address) });
+    });
+  }
+
   function requestCode(action) {
     return serial(async () => {
       const state = await load();
@@ -254,6 +275,7 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
     switch (message?.op) {
       case "view": return view();
       case "signIn": return signIn(message.email, message.password);
+      case "register": return register(message.email, message.password);
       case "requestCode": return requestCode(message.action);
       case "verify": return verify(message.code);
       case "cancel": return cancel();
@@ -261,5 +283,5 @@ export function createTrackingLock({ storage, client, now = Date.now, newId = ()
     }
   }
 
-  return { isOn, receipt, sync, ensureSaved, view, signIn, requestCode, verify, cancel, handle };
+  return { isOn, receipt, sync, ensureSaved, view, signIn, register, requestCode, verify, cancel, handle };
 }

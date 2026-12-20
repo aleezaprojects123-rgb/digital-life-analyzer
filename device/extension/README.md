@@ -2,9 +2,9 @@
 
 ## Start/Stop lock and heartbeat (13 Dec 2026)
 
-Tracking is on from installation (and records nothing until the Windows app reports consent). **Stop** and **Start** in the popup switch website recording and the Windows app's screenshots, and each needs a 6-digit code emailed to the account you sign in to (extension options page). Signing out needs a code too. If the server cannot be reached, tracking cannot be stopped or started. There is one switch per account, so every browser signed in to it follows. Every 30 seconds the extension asks the server for the switch and hands its signed receipt to the agent (`POST /extension-state`), which checks the signature.
+Tracking is on from installation (and records nothing until the Windows app reports consent). **Stop** and **Start** in the popup switch website recording and the Windows app's screenshots, and each needs a 6-digit code emailed to the account you sign in to (extension options page, where you can also create the account). Signing out needs a code too. If the server cannot be reached, tracking cannot be stopped or started. There is one switch per account, so every browser signed in to it follows. Every 30 seconds the extension asks the server for the switch and hands its signed receipt to the agent (`POST /extension-state`), which checks the signature.
 
-The extension uses the live server at `https://dla-backend-26v5.onrender.com`, so to try it you need an account there (`https://dla-backend-26v5.onrender.com/docs`). The server needs its own email settings to send codes (see `cloud/backend/README.md`), and the Windows app must have the public half of the server's signing key. A sleeping free server can take longer than the extension waits (15 seconds); try again. To use a backend on this PC instead, change `API_BASE` in `backend-client.js` and the matching `host_permissions` line in `manifest.json`.
+The extension uses the live server at `https://dla-backend-26v5.onrender.com`, so to try it you need an account there: open the sign-in page, press **Create account**, then sign in. Use a real address, because the codes are sent to it. The server needs its own email settings to send codes (see `cloud/backend/README.md`), and the Windows app must have the public half of the server's signing key. A sleeping free server can take longer than the extension waits (15 seconds); try again. To use a backend on this PC instead, change `API_BASE` in `backend-client.js` and the matching `host_permissions` line in `manifest.json`.
 
 ## Current state: active-tab logging (F1), only after consent
 
@@ -110,7 +110,7 @@ See the manual test steps in the Day 2 report, or `device/DAY2-TEST-CHECKLIST.md
 | `tab-logger.js` | The logic: one open period, closes into one Contract 1 event. No browser calls, so it is testable in Node. |
 | `agent-status.js` | Calls to the agent: status (10 second cache), events and the heartbeat. |
 | `tracking-lock.js`, `backend-client.js` | The Start/Stop lock and its calls to the server. |
-| `lock-view.js`, `signin.html`, `signin.js` | What the popup shows for the lock; the sign-in page. |
+| `lock-view.js`, `signin.html`, `signin.js` | What the popup shows for the lock; the sign-in and create-account page. |
 | `url-sanitizer.js` | `sanitizeUrl`, `getDomain`, `isHiddenSite` (hook, always false for now). |
 | `sensitive-domains.js` | Sites whose page titles are never kept (first version, to review). |
 | `popup.html`, `popup.js` | The popup: what is being recorded, and Stop/Start. |

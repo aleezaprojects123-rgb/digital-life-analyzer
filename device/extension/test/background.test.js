@@ -778,3 +778,21 @@ test("Edge is told apart from Chrome", async () => {
   assert.equal(browserName("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0"), "edge");
   assert.equal(browserName("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36"), "chrome");
 });
+
+test("only the popup and the sign-in page may ask to create an account", async () => {
+  const sent = [];
+  const server = async (url, init) => { sent.push(url); return { ok: true, status: 201, json: async () => ({}) }; };
+  const bg = await load({ 1: { focused: true, tab: tab(1, "https://a.example.com/") } });
+  const request = { op: "register", email: "ali@example.com", password: "test-password-1" };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => (url.endsWith("/auth/register") ? server(url, init) : realFetch(url, init));
+  for (const sender of [{ id: "someotherextensionidxxxxxxxxxxxx", url: POPUP_URL }, { id: EXT_ID, url: "https://evil.example/" }, { id: EXT_ID, url: `chrome-extension://${EXT_ID}/other.html` }]) {
+    const result = await ask(bg, request, sender);
+    assert.equal(result.keptOpen, false);
+    assert.equal(result.answered, undefined);
+  }
+  assert.equal(sent.length, 0);
+  const page = await ask(bg, request, { id: EXT_ID, url: `chrome-extension://${EXT_ID}/signin.html` });
+  assert.equal(page.answered.registered, "ali@example.com");
+  assert.equal(sent.length, 1);
+});

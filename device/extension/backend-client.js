@@ -1,15 +1,18 @@
-// Talks to the Digital Life Analyzer server, ONLY for the Start/Stop lock: sign in, ask for a code by email, check a code.
+// Talks to the Digital Life Analyzer server, ONLY for the Start/Stop lock: create an account, sign in, ask for a code by
+// email, check a code.
 // Nothing about websites, tabs or time is ever sent here. Nothing here is logged.
 
 export const API_BASE = "https://dla-backend-26v5.onrender.com/api/v1/tracking"; // the live server (also named in manifest.json host_permissions)
 const TIMEOUT_MS = 15_000; // the server is sending an email while we wait
 
 export function createBackendClient({ fetchFn = (...a) => fetch(...a), base = API_BASE } = {}) {
+  const authBase = base.replace(/\/tracking$/, "/auth"); // accounts are made next to the lock's routes, not under them
+
   /** @returns {Promise<{ok: boolean, offline: boolean, status: number, data: any}>} never throws */
-  async function call(method, path, { token, body } = {}) {
+  async function call(method, path, { token, body, root = base } = {}) {
     let response;
     try {
-      response = await fetchFn(`${base}${path}`, {
+      response = await fetchFn(`${root}${path}`, {
         method,
         cache: "no-store",
         credentials: "omit",
@@ -30,6 +33,7 @@ export function createBackendClient({ fetchFn = (...a) => fetch(...a), base = AP
   }
 
   return {
+    register: (email, password) => call("POST", "/register", { root: authBase, body: { email, password } }),
     signIn: (email, password, installId) => call("POST", "/sign-in", { body: { email, password, install_id: installId } }),
     getState: (token) => call("GET", "/state", { token }),
     requestCode: (token, action) => call("POST", "/codes", { token, body: { action } }),
