@@ -7,6 +7,7 @@ The names are the ones in the repository's .env.example. The real values live on
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # cloud/backend/app/config.py -> parents[3] is the repository root
@@ -55,6 +56,13 @@ class Settings(BaseSettings):
     brevo_api_key: str = ""
     # Web addresses allowed to call the API from a browser, separated by commas.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # The API documentation pages (/docs, /redoc, /openapi.json). Set DOCS_ENABLED=false on the live server.
+    docs_enabled: bool = True
+
+    @field_validator("docs_enabled", mode="before")
+    @classmethod
+    def _empty_keeps_the_docs(cls, value):
+        return True if isinstance(value, str) and not value.strip() else value
 
     @property
     def sqlalchemy_url(self) -> str:

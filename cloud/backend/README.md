@@ -50,6 +50,8 @@ Then check it:
 | http://127.0.0.1:8000/api/v1/health/db | `{"database":"ok"}`, or status 503 `database unavailable` if the database cannot be reached |
 | http://127.0.0.1:8000/docs | The interactive API page FastAPI makes for free |
 
+In production, set `DOCS_ENABLED=false` to switch off `/docs`, `/redoc` and `/openapi.json`. The API itself is not affected.
+
 Stop it with `Ctrl+C`.
 
 ## 4. Run the tests

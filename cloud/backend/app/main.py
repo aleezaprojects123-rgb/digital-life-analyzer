@@ -18,7 +18,9 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Digital Life Analyzer API", version="0.1.0")
+    # None switches a page off. Nothing is passed when the docs are on, so FastAPI's own addresses are used.
+    docs = {} if settings.docs_enabled else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="Digital Life Analyzer API", version="0.1.0", **docs)
     # Only the dashboard's own address may call the API from a browser.
     app.add_middleware(
         CORSMiddleware,
