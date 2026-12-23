@@ -7,18 +7,24 @@ namespace Dla.Agent.Link;
 /// The one place for the link's settings: the port and the list of extensions allowed to ask for the status.
 ///
 /// The port is a constant because the extension's manifest will hard-code the same address.
-/// The allowlist is read from %LocalAppData%\DigitalLifeAnalyzer\agent-link.json:
+/// The allowlist is <see cref="BuiltInExtensionIds"/> plus whatever is listed in %LocalAppData%\DigitalLifeAnalyzer\agent-link.json:
 ///
 ///   { "allowedExtensionIds": [ "abcdefghijklmnopabcdefghijklmnop" ] }
 ///
-/// DEFAULT IS EMPTY, so nothing is allowed until someone adds an extension ID. A missing, unreadable or corrupt
-/// file, and any entry that does not look like a real extension ID, means "not allowed". The file is never
-/// created by the agent.
+/// The file only ADDS IDs; it can not remove a built-in one. A missing, unreadable or corrupt file adds nothing, and any
+/// entry that does not look like a real extension ID is ignored. The file is never created by the agent.
 /// </summary>
 public sealed partial class AgentLinkConfig
 {
     public const int DefaultPort = 49721;
     public const string FileName = "agent-link.json";
+
+    /// <summary>
+    /// The extensions allowed without any setup. The one here is computed by the browser from the "key" in
+    /// device/extension/manifest.json, so the released zip loaded unpacked has this ID on every PC.
+    /// The Chrome Web Store ID will be added here later, once the store has assigned it.
+    /// </summary>
+    public static IReadOnlyList<string> BuiltInExtensionIds { get; } = ["facfnlbfamjpolgenifllpjedenekdlb"];
 
     /// <summary>The only address the link listens on. It is this PC and nothing else.</summary>
     public const string LoopbackHost = "127.0.0.1";
@@ -52,8 +58,8 @@ public sealed partial class AgentLinkConfig
 
     public static string FilePath(string dataDir) => Path.Combine(dataDir, FileName);
 
-    /// <summary>The default port, and the allowlist from the file (empty if there is no usable file).</summary>
-    public static AgentLinkConfig Load(string dataDir) => new(DefaultPort, ReadIds(FilePath(dataDir)));
+    /// <summary>The default port, and the built-in IDs plus those from the file (if there is a usable one).</summary>
+    public static AgentLinkConfig Load(string dataDir) => new(DefaultPort, BuiltInExtensionIds.Concat(ReadIds(FilePath(dataDir))));
 
     private static bool IsPlausibleId(string id) => ChromeIdShape().IsMatch(id) || FirefoxIdShape().IsMatch(id);
 
@@ -77,7 +83,7 @@ public sealed partial class AgentLinkConfig
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
         {
-            return [];   // unreadable or corrupt: nothing is allowed
+            return [];   // unreadable or corrupt: nothing is added
         }
     }
 

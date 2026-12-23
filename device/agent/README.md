@@ -80,15 +80,15 @@ GET http://127.0.0.1:49721/status
 
 ### The allowlist file
 
-`%LocalAppData%\DigitalLifeAnalyzer\agent-link.json`. **Default: the file does not exist, so no extension is allowed.** The agent never creates it. Format:
+The agent has a built-in list of allowed IDs (`AgentLinkConfig.BuiltInExtensionIds`): `facfnlbfamjpolgenifllpjedenekdlb`, the ID that the `key` in the extension's manifest gives. The Chrome Web Store ID will be added there later. More IDs can be added in `%LocalAppData%\DigitalLifeAnalyzer\agent-link.json`. **The file is optional** and the agent never creates it. Format:
 
 ```json
 { "allowedExtensionIds": [ "abcdefghijklmnopabcdefghijklmnop" ] }
 ```
 
-(That ID is made up. Use your own.) A missing, corrupt or oversized file allows nothing; entries that do not look like a real ID are dropped. The file is read when the agent starts, so restart after editing it.
+(That ID is made up. Use your own.) A missing, corrupt or oversized file adds nothing (the built-in IDs still work); entries that do not look like a real ID are dropped. The file is read when the agent starts, so restart after editing it.
 
-**Developer only: find your unpacked extension's ID** at `chrome://extensions` or `edge://extensions` (turn on Developer mode; the ID is under the extension name). An unpacked extension's ID depends on its folder path on that PC, so each developer adds their own. Production builds ship with an empty list; real store IDs are added later, once they exist. Do not commit real IDs or your `agent-link.json`.
+**Developer only:** an unpacked copy made from the repository's manifest already has the built-in ID. A copy with another ID (the `key` removed or changed) is found at `chrome://extensions` or `edge://extensions` (Developer mode on) and added to the file. Do not commit your `agent-link.json`.
 
 ### Reports and their two lists
 

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Dla.Agent.Consent;
 using Dla.Agent.Link;
@@ -48,15 +49,32 @@ internal sealed class FixedStatus(AgentStatus status) : IStatusSource
 public class AgentLinkConfigTests
 {
     [Fact]
-    public void Defaults_the_port_is_fixed_and_the_allowlist_is_empty_when_there_is_no_file()
+    public void Defaults_the_port_is_fixed_and_only_the_built_in_ids_are_allowed_when_there_is_no_file()
     {
         using var t = new TempData();
         var config = AgentLinkConfig.Load(t.DataDir);
 
         Assert.Equal(49721, AgentLinkConfig.DefaultPort);
         Assert.Equal(AgentLinkConfig.DefaultPort, config.Port);
-        Assert.Empty(config.AllowedExtensionIds);
+        Assert.Equal(AgentLinkConfig.BuiltInExtensionIds, config.AllowedExtensionIds);
+        Assert.True(config.TryGetAllowedOrigin("chrome-extension://" + AgentLinkConfig.BuiltInExtensionIds[0], out _));
+        Assert.False(config.TryGetAllowedOrigin(LinkTestData.ChromeOrigin, out _));
         Assert.False(Directory.Exists(t.DataDir));            // loading never creates the folder or the file
+    }
+
+    [Fact]
+    public void The_built_in_id_is_the_one_the_manifest_key_gives()
+    {
+        var device = JsonlEventSink.ResolveDeviceDirectory();
+        Assert.NotNull(device);
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(device, "extension", "manifest.json")));
+        var key = Convert.FromBase64String(manifest.RootElement.GetProperty("key").GetString()!);
+
+        // how Chrome and Edge do it: the first 16 bytes of SHA-256, each hex digit written as a letter a-p
+        var id = string.Concat(Convert.ToHexStringLower(SHA256.HashData(key).AsSpan(0, 16))
+            .Select(c => (char)('a' + Convert.ToInt32(c.ToString(), 16))));
+
+        Assert.Contains(id, AgentLinkConfig.BuiltInExtensionIds);
     }
 
     [Fact]
@@ -75,7 +93,7 @@ public class AgentLinkConfigTests
 
         var config = AgentLinkConfig.Load(t.DataDir);
 
-        Assert.Equal(new[] { LinkTestData.ChromeId, LinkTestData.MozId }.OrderBy(x => x, StringComparer.Ordinal), config.AllowedExtensionIds.OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(AgentLinkConfig.BuiltInExtensionIds.Append(LinkTestData.ChromeId).Append(LinkTestData.MozId).OrderBy(x => x, StringComparer.Ordinal), config.AllowedExtensionIds.OrderBy(x => x, StringComparer.Ordinal));
     }
 
     [Theory]
@@ -89,11 +107,11 @@ public class AgentLinkConfigTests
     [InlineData("""{ "allowedExtensionIds": "abcdefghijklmnopabcdefghijklmnop" }""")]   // a string, not a list
     [InlineData("""{ "allowedExtensionIds": { "a": 1 } }""")]
     [InlineData("""{ "allowedExtensionIds": [ 1, true, null, {}, [] ] }""")]
-    public void A_missing_corrupt_or_wrongly_shaped_file_allows_nothing(string content)
+    public void A_missing_corrupt_or_wrongly_shaped_file_adds_nothing(string content)
     {
         using var t = new TempData();
         t.WriteFile(AgentLinkConfig.FileName, content);
-        Assert.Empty(AgentLinkConfig.Load(t.DataDir).AllowedExtensionIds);
+        Assert.Equal(AgentLinkConfig.BuiltInExtensionIds, AgentLinkConfig.Load(t.DataDir).AllowedExtensionIds);
     }
 
     [Theory]
@@ -110,7 +128,7 @@ public class AgentLinkConfigTests
     {
         using var t = new TempData();
         t.WriteFile(AgentLinkConfig.FileName, JsonSerializer.Serialize(new { allowedExtensionIds = new[] { entry, LinkTestData.ChromeId } }));
-        Assert.Equal([LinkTestData.ChromeId], AgentLinkConfig.Load(t.DataDir).AllowedExtensionIds);
+        Assert.Equal(AgentLinkConfig.BuiltInExtensionIds.Append(LinkTestData.ChromeId).Order(), AgentLinkConfig.Load(t.DataDir).AllowedExtensionIds.Order());
     }
 
     [Fact]
@@ -118,7 +136,7 @@ public class AgentLinkConfigTests
     {
         using var t = new TempData();
         t.WriteFile(AgentLinkConfig.FileName, $$"""{ "allowedExtensionIds": [ "{{LinkTestData.ChromeId}}" ] }""" + new string(' ', 20_000));
-        Assert.Empty(AgentLinkConfig.Load(t.DataDir).AllowedExtensionIds);
+        Assert.Equal(AgentLinkConfig.BuiltInExtensionIds, AgentLinkConfig.Load(t.DataDir).AllowedExtensionIds);
     }
 
     // ---- the Origin check ----

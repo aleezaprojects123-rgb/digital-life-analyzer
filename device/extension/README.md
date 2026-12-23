@@ -63,7 +63,7 @@ facfnlbfamjpolgenifllpjedenekdlb
 An extension ID is computed from the key, not from the browser, so **Chrome and Edge show the same ID** for this key. (Without a `key`, an unpacked extension's ID depends on the folder path and would differ.)
 
 - **This key is for development only.** The matching private key was generated on Aleeza's PC and is stored **outside the repository** (`C:\Users\Admin\.dla-keys\dla-extension-dev.pem`). `*.pem` and `*.key` are in `.gitignore`. Never commit it.
-- **Review before packaging for a store.** The Chrome Web Store and Edge Add-ons assign their own IDs and key. Before a store build, remove this `key` (or replace it as the store instructs) and put the real store ID in the agent's allowlist instead. Do not publish a store build that carries this development key.
+- **Review before packaging for a store.** The Chrome Web Store and Edge Add-ons assign their own IDs and key. Before a store build, remove this `key` (or replace it as the store instructs) and add the real store ID to the agent's built-in list. Do not publish a store build that carries this development key.
 
 ### 2. Load it unpacked
 
@@ -76,16 +76,13 @@ After editing a file, click the reload button on the extension's card.
 
 On the extension's card in `edge://extensions` or `chrome://extensions`, the line **ID** shows 32 letters. It must read `facfnlbfamjpolgenifllpjedenekdlb`. If a browser shows a different ID, the `key` is missing or wrong; do not add that ID to the allowlist, fix the manifest instead.
 
-### 4. Allow the extension in the agent
+### 4. Nothing to set up in the agent
 
-The agent only answers extensions on its allowlist, and its default list is **empty**. Create `%LocalAppData%\DigitalLifeAnalyzer\agent-link.json` (PowerShell):
+The agent has this ID built in (`AgentLinkConfig.BuiltInExtensionIds` in `device/agent`), so no `agent-link.json` is needed. Only a copy that shows another ID has to be added, to `%LocalAppData%\DigitalLifeAnalyzer\agent-link.json`, then **restart the agent**:
 
 ```
-New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\DigitalLifeAnalyzer" | Out-Null
-[IO.File]::WriteAllText("$env:LOCALAPPDATA\DigitalLifeAnalyzer\agent-link.json", '{ "allowedExtensionIds": [ "facfnlbfamjpolgenifllpjedenekdlb" ] }')
+{ "allowedExtensionIds": [ "the-32-letter-id" ] }
 ```
-
-Both browsers use the same ID, so one entry covers Chrome and Edge. If you ever load a copy that shows another ID, add it as a second entry in the list. **Restart the agent** after changing the file. Do not commit this file (it lives outside the repo).
 
 ### 5. Run the automatic tests
 
