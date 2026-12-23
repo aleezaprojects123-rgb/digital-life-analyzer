@@ -41,3 +41,6 @@ device/agent/data/events.jsonl
 .DS_Store
 Thumbs.db
 .vscode/
+
+# --- Release zips made by scripts/package-*.ps1 ---
+dist/
